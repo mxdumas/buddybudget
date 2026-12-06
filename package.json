@@ -5,6 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
+    "proto": "vite --host --open /prototype-navigation.html?variant=A",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
     "test": "vitest run"
