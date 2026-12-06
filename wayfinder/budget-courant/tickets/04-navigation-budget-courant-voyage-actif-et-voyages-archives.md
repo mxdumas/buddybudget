@@ -2,7 +2,8 @@
 title: "Navigation : Budget courant, Voyage actif et Voyages archivés"
 labels: [wayfinder:prototype]
 status: open
-assignee:
+assignee: claude:wayfinder
+claimed-at: 2026-12-06T20:33:54Z
 blocked-by: [BUD.01, BUD.02]
 ---
 
