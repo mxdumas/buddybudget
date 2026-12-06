@@ -2,7 +2,8 @@
 title: Sort du Voyage déjà utilisé lors du passage à la nouvelle version
 labels: [wayfinder:grilling]
 status: open
-assignee:
+assignee: claude:wayfinder
+claimed-at: 2026-12-06T20:30:40Z
 blocked-by: [BUD.02]
 ---
 
