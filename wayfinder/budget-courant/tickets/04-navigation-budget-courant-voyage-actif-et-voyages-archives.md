@@ -23,3 +23,5 @@ Prototype jetable sur mobile à lier comme asset.
 ## Answer
 
 ## Comments
+
+- 2026-12-06 (issu de BUD.02) : écrans à couvrir. Création : champs prélèvement et apport, devise étrangère seule (devise locale fixée à CAD). Recharge dans un Voyage : choix de la source (Extérieur / Budget courant). Fin : question sur le report du déficit si la Balance est négative. Budget courant : affichage des Transferts, distincts des Achats et des Recharges, et non modifiables.
