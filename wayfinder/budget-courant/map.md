@@ -29,9 +29,7 @@ Un SPEC.md et un GLOSSARY.md à jour qui décrivent sans ambiguïté le Budget c
 
 ## Not yet specified
 
-- Le schéma de stockage et son versionnage (une clé ou plusieurs, migration au premier lancement de la nouvelle version, sous les contraintes de BUD.03 : automatique, ancienne clé conservée ; et sous celles de BUD.06 : le format de la Sauvegarde suit la même numérotation de versions, et la Restauration passe par la même migration) : peut mériter un ADR, une fois le modèle et les flux connus.
 - La rédaction finale du SPEC.md, qui rassemble toutes les décisions.
-- Le sort d'un Voyage archivé : peut-on le supprimer, le corriger, le rouvrir ? Ses Transferts dans le Budget courant (BUD.02) en dépendent : supprimer ou corriger le Voyage ferait bouger la Balance du Budget courant.
 
 ## Out of scope
 
