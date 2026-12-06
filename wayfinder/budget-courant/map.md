@@ -23,10 +23,11 @@ Un SPEC.md et un GLOSSARY.md à jour qui décrivent sans ambiguïté le Budget c
 - [Modèle du Budget courant : entrées, solde de départ, indicateurs](tickets/01-modele-du-budget-courant-entrees-solde-de-depart-indicateurs.md) (BUD.01) : Achat et Recharge partout, Solde de départ distinct, CAD seulement, la Balance pour seul indicateur, date modifiable.
 - [Durabilité du localStorage d'une PWA sur Chrome Android](tickets/05-durabilite-du-localstorage-d-une-pwa-sur-chrome-android.md) (BUD.05) : persist() (accordé sans invite, probable pour une PWA installée) protège tout le bucket, localStorage compris, mais seulement contre l'éviction ; effacement par l'utilisateur ou perte du téléphone ne se couvrent que par une copie hors navigateur (téléchargement JSON, partage, File System Access depuis Chrome 132) ; IndexedDB n'est pas plus durable.
 - [Flux d'argent entre le Budget courant et un Voyage](tickets/02-flux-d-argent-entre-le-budget-courant-et-un-voyage.md) (BUD.02) : prélèvement + apport = un seul Budget initial ; nouveau Transfert, lié à son Voyage et modifiable seulement via sa source ; une Recharge du Voyage peut puiser dans le Budget courant ; la Balance en CAD revient à la fin, et un déficit n'est reporté que si le parent le choisit ; devise locale fixée à CAD.
+- [Sort du Voyage déjà utilisé lors du passage à la nouvelle version](tickets/03-sort-du-voyage-deja-utilise-lors-du-passage-a-la-nouvelle-ve.md) (BUD.03) : archivé tel quel (Achat hors voyage compris) ; migration automatique en Voyage actif (apport = Budget initial), terminé ensuite par le flux normal, d'où un Transfert et un Solde de départ à 0 ; l'ancienne clé n'est jamais effacée ; la sauvegarde sort et sert avant la version qui migre.
 
 ## Not yet specified
 
-- Le schéma de stockage et son versionnage (une clé ou plusieurs, migration au premier lancement de la nouvelle version) : peut mériter un ADR, une fois le modèle et les flux connus.
+- Le schéma de stockage et son versionnage (une clé ou plusieurs, migration au premier lancement de la nouvelle version, sous les contraintes de BUD.03 : automatique, ancienne clé conservée) : peut mériter un ADR, une fois le modèle et les flux connus.
 - La rédaction finale du SPEC.md, qui rassemble toutes les décisions.
 - Le sort d'un Voyage archivé : peut-on le supprimer, le corriger, le rouvrir ? Ses Transferts dans le Budget courant (BUD.02) en dépendent : supprimer ou corriger le Voyage ferait bouger la Balance du Budget courant.
 

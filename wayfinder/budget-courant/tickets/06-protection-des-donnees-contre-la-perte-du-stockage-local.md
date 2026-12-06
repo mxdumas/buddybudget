@@ -28,3 +28,4 @@ Le parent veut être sûr de ne jamais perdre le budget de l'enfant (2026-12-06)
   2. **Sauvegarde automatique** par l'API Drive : un projet Google Cloud, un ID client OAuth, Google Identity Services et la portée `drive.file` (ou `drive.appdata`), avec du réseau. Points à vérifier : le jeton d'accès côté navigateur expire vite (environ 1 h), ce qui force sans doute une reconnexion ; la vérification de l'app par Google.
   Si on retient la voie 2, une recherche dédiée (task ou research) doit précéder la décision.
 - 2026-12-06 : penchant du parent (pas encore tranché) : partage manuel vers Drive avec un rappel de sauvegarde dans l'app. L'API Drive n'est pas retenue pour l'instant.
+- 2026-12-06 (BUD.03) : quel que soit le mécanisme retenu, il sort dans une version distincte, et le parent s'en sert, avant la version qui migre les données.

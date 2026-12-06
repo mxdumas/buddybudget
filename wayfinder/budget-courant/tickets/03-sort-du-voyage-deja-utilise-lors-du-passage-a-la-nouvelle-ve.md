@@ -1,7 +1,7 @@
 ---
 title: Sort du Voyage déjà utilisé lors du passage à la nouvelle version
 labels: [wayfinder:grilling]
-status: open
+status: closed
 assignee: claude:wayfinder
 claimed-at: 2026-12-06T20:30:40Z
 blocked-by: [BUD.02]
@@ -21,6 +21,14 @@ Que devient le Voyage déjà utilisé sur le téléphone quand la nouvelle versi
 Les données vivent dans le localStorage du cellulaire, clé `buddybudget.trip` (forme : type `Trip` de src/budget.ts). Dans la version actuelle, « Terminer le voyage » les efface (src/main.ts).
 
 ## Answer
+
+Décidé le 2026-12-06 (interrogatoire).
+
+- **Archivé tel quel** : le Voyage déjà utilisé garde toutes ses entrées, y compris l'Achat hors voyage saisi faute de Budget courant. Rien n'est déplacé : la Balance (~8 $ CAD) tient déjà compte de cet Achat.
+- **Flux normal, pas de cas spécial** : au premier lancement de la nouvelle version, l'ancien Voyage devient le Voyage actif, avec apport = son Budget initial et prélèvement = 0. Le parent le termine par « Terminer le voyage », ce qui l'archive : sa Balance revient au Budget courant par un Transfert (BUD.02), et la question du déficit s'applique comme pour tout Voyage. Le Solde de départ du Budget courant vaut 0. La règle couvre aussi le cas d'un Voyage encore actif.
+- **Migration automatique et silencieuse** : ni écran ni confirmation. Elle lit l'ancienne clé `buddybudget.trip` et ne l'efface jamais : la clé reste comme filet de sécurité.
+- **Sauvegarde d'abord** : le mécanisme de sauvegarde (BUD.06) sort dans une version distincte, et le parent s'en sert, avant le déploiement de la version qui migre les données.
+- **Consigne au parent** : d'ici là, ne pas appuyer sur « Terminer le voyage » dans la version installée, qui efface tout.
 
 ## Comments
 
