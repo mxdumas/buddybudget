@@ -1,0 +1,37 @@
+---
+title: Budget courant et archivage des Voyages
+key: BUD
+labels: [wayfinder:map]
+status: open
+---
+
+# Budget courant et archivage des Voyages
+
+## Destination
+
+Un SPEC.md et un GLOSSARY.md à jour qui décrivent sans ambiguïté le Budget courant (solde continu en CAD, permanent), sa cohabitation avec un Voyage actif (financement à la création, retour de la Balance à la fin) et les Voyages archivés consultables en lecture seule, y compris le sort du Voyage déjà utilisé. Prêt à être découpé en Livraisons.
+
+## Notes
+
+- Domaine : budget de l'enfant, suivi par le parent seul sur son cellulaire Android. PWA hors-ligne, données dans le localStorage (clé actuelle `buddybudget.trip`).
+- **Données réelles en jeu** : un Voyage déjà utilisé vit sur le téléphone. Aucune décision ne doit les perdre ; dans la version actuelle, « Terminer le voyage » les efface.
+- Skills : `grilling` et `domain-modeling` pour chaque interrogatoire ; GLOSSARY.md se met à jour au fil des décisions.
+- Planification seulement : pas d'implémentation dans cette Carte.
+
+## Decisions so far
+
+- [Modèle du Budget courant : entrées, solde de départ, indicateurs](tickets/01-modele-du-budget-courant-entrees-solde-de-depart-indicateurs.md) (BUD.01) : Achat et Recharge partout, Solde de départ distinct, CAD seulement, la Balance pour seul indicateur, date modifiable.
+- [Durabilité du localStorage d'une PWA sur Chrome Android](tickets/05-durabilite-du-localstorage-d-une-pwa-sur-chrome-android.md) (BUD.05) : persist() (accordé sans invite, probable pour une PWA installée) protège tout le bucket, localStorage compris, mais seulement contre l'éviction ; effacement par l'utilisateur ou perte du téléphone ne se couvrent que par une copie hors navigateur (téléchargement JSON, partage, File System Access depuis Chrome 132) ; IndexedDB n'est pas plus durable.
+
+## Not yet specified
+
+- Le schéma de stockage et son versionnage (une clé ou plusieurs, migration au premier lancement de la nouvelle version) : peut mériter un ADR, une fois le modèle et les flux connus.
+- La rédaction finale du SPEC.md, qui rassemble toutes les décisions.
+- Le sort d'un Voyage archivé : peut-on le supprimer, le corriger, le rouvrir ?
+
+## Out of scope
+
+- Export pour analyse (CSV, tableur) : l'archivage retenu est la consultation en lecture seule dans l'app. La sauvegarde et la restauration, elles, sont dans le périmètre (BUD.06, décidé le 2026-12-06).
+- Synchro entre appareils, plusieurs utilisateurs.
+- Entrées récurrentes (argent de poche automatique) et budget mensuel : l'enfant n'a rien de récurrent, tout roule sur la Balance (décidé dans BUD.01).
+- L'implémentation : elle suit la Carte, en Livraisons.
