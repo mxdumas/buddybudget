@@ -34,3 +34,11 @@ _À éviter_ : solde
 **Budget/jour prévu** — (Budget initial + Recharges) ÷ nombre de jours du Voyage.
 
 **Reste/jour** — Balance ÷ jours restants (aujourd'hui inclus). Indicatif : rien n'empêche de le dépasser.
+
+**Sauvegarde** — Une copie complète des données de l'app (Budget courant, Voyage actif, Voyages archivés), datée, rangée hors du téléphone (Drive, courriel, fichier). Le parent la fait à la main.
+_À éviter_ : export, backup
+
+**Restauration** — Remplacer toutes les données de l'app par celles d'une Sauvegarde, après confirmation. Ne fusionne jamais. Accepte toute Sauvegarde, même faite par une version plus ancienne de l'app.
+_À éviter_ : import, fusion
+
+**Rappel de sauvegarde** — Un bandeau qui invite à faire une Sauvegarde quand les données ont changé depuis la dernière, et que celle-ci a plus de 7 jours ou n'a jamais eu lieu. Apparaît aussi dès qu'un Voyage se termine.
