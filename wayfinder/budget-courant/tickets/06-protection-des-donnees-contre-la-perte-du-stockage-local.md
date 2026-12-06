@@ -2,7 +2,8 @@
 title: Protection des données contre la perte du stockage local
 labels: [wayfinder:grilling]
 status: open
-assignee:
+assignee: claude:wayfinder
+claimed-at: 2026-12-06T20:42:34Z
 blocked-by: [BUD.05]
 ---
 
