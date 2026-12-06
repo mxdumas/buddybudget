@@ -2,7 +2,8 @@
 title: "Sort d'un Voyage archivé : suppression, correction, réouverture"
 labels: [wayfinder:grilling]
 status: open
-assignee:
+assignee: claude:wayfinder
+claimed-at: 2026-12-06T20:47:07Z
 blocked-by: []
 ---
 
