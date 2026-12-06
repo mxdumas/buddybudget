@@ -32,10 +32,11 @@ Décidé le 2026-12-06 (prototype, variante A retenue sur trois). Terme mis à j
 - **Recharge dans un Voyage** : choix de la source, « Extérieur » par défaut ou « Budget courant » (avec sa Balance affichée).
 - **Fin d'un Voyage** : un dialogue montre la Balance. Positive : elle revient au Budget courant (avant → après). Négative : choix obligatoire entre reporter le déficit sur le Budget courant et le laisser au Voyage archivé. Ensuite, retour à l'onglet Budget.
 - **Onglet Archives** : la liste des Voyages archivés, du plus récent au plus ancien (nom, dates, Balance finale, nombre d'entrées). Un Voyage archivé s'ouvre en lecture seule : bandeau « archivé le … · lecture seule », bilan (Budget initial, Recharges, Achats, Balance finale), sort de la Balance (revenue, déficit reporté, déficit laissé), puis les entrées, non touchables. Retour par « ‹ Voyages archivés ».
+- **Nom du Voyage déjà utilisé** (précisé le 2026-12-06) : comme il n'avait pas de nom, la migration lui donne « Voyage » suivi de sa devise étrangère (« Voyage USD »). Il est migré en Voyage actif (BUD.03), et le nom d'un Voyage actif se modifie : le parent peut donc le renommer avant de le terminer lui-même.
 
 Prototype : branche `prototype/bud-04-navigation` (jamais fusionnée), <https://github.com/mxdumas/buddybudget/tree/prototype/bud-04-navigation>. Lancer `npm run proto`, puis `?variant=A|B|C&scenario=actif|deficit|aucun&screen=budget|trip|archives|archive`.
 
 ## Comments
 
 - 2026-12-06 (issu de BUD.02) : écrans à couvrir. Création : champs prélèvement et apport, devise étrangère seule (devise locale fixée à CAD). Recharge dans un Voyage : choix de la source (Extérieur / Budget courant). Fin : question sur le report du déficit si la Balance est négative. Budget courant : affichage des Transferts, distincts des Achats et des Recharges, et non modifiables.
-- 2026-12-06 : le Voyage déjà utilisé n'a pas de nom. Le nom devenant obligatoire, la migration (BUD.03) doit lui en donner un : placé dans « Not yet specified » de la Carte, avec le schéma de stockage.
+- 2026-12-06 : le Voyage déjà utilisé n'a pas de nom alors que le nom devient obligatoire. Réglé dans la réponse (nom par défaut, renommable tant que le Voyage est actif).
