@@ -2,7 +2,8 @@
 title: Flux d'argent entre le Budget courant et un Voyage
 labels: [wayfinder:grilling]
 status: open
-assignee:
+assignee: claude:wayfinder
+claimed-at: 2026-12-06T20:25:12Z
 blocked-by: [BUD.01]
 ---
 
