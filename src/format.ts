@@ -76,7 +76,7 @@ export type EtatV1 = VoyageV1 | null;
 // }
 //
 // Montants : nombres en CAD sauf mention contraire, jamais arrondis au stockage,
-// sauf `transferred`, arrondi au centime comme à l'affichage (`operations.auCentime`).
+// sauf `transferred`, arrondi au centime comme à l'affichage (`argent.auCentime`).
 // Règle des dates :
 // - tout horodatage (`date` d'une entrée, `createdAt`, `archivedAt`, `rate.fetchedAt`)
 //   est un instant ISO 8601 UTC, tel que le rend `toISOString()` ;
@@ -149,7 +149,7 @@ export interface VoyageArchive extends Voyage {
   outcome: SortBalance;
   /**
    * Montant passé au Budget courant à la fin, en CAD, signé : la Balance
-   * arrondie au centime (`operations.auCentime`), ≥ 0 pour `revenue`, < 0 pour
+   * arrondie au centime (`argent.auCentime`), ≥ 0 pour `revenue`, < 0 pour
    * `deficit-reporte`, 0 pour `deficit-laisse`. Une Balance qui s'affiche
    * 0,00 $, même légèrement négative, compte comme `revenue` avec 0. Stocké plutôt que recalculé : le Transfert d'un Voyage
    * archivé ne doit plus bouger, même si le calcul change un jour.

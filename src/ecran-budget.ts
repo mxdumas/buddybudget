@@ -7,6 +7,7 @@
 // L'écran ne modifie jamais l'état : il passe le nouvel état rendu par
 // `operations.ts` à `appliquer`, qui l'écrit.
 
+import { auCentimeSur } from "./argent";
 import { fmtDate, LIBELLES_ENTREE, money, parseAmount, todayYmd } from "./affichage";
 import { balanceBudget, lignesBudget, type LigneBudget, type Mouvement, type Transfert } from "./courant";
 import { LOCAL, type EntreeBudget, type EtatV2 } from "./format";
@@ -14,7 +15,6 @@ import { esc } from "./html";
 import { dateSaisie, jourDuChamp } from "./jour";
 import {
   ajouterEntreeBudget,
-  auCentime,
   modifierEntreeBudget,
   modifierSoldeDepart,
   supprimerEntreeBudget,
@@ -66,7 +66,7 @@ function ligne(l: LigneBudget, i: number): string {
 export function htmlBalanceBudget(etat: EtatV2, titre = "Balance"): string {
   const balance = balanceBudget(etat);
   return `
-    <section class="card balance ${auCentime(balance) < 0 ? "neg" : ""}">
+    <section class="card balance ${auCentimeSur(balance) < 0 ? "neg" : ""}">
       <span class="label">${esc(titre)}</span>
       <div class="big">${money(balance, LOCAL)}</div>
     </section>`;
@@ -197,7 +197,9 @@ function ouvrirTransfert(ctx: ContexteBudget, t: Transfert) {
       <p class="hint">Ce Transfert suit son Voyage : il ne se modifie pas ici. ${
         t.archive
           ? "Ce Voyage est archivé : ses Transferts ne changent plus."
-          : "Il change avec le Voyage (prélèvement, Recharges puisées dans le Budget courant)."
+          : t.mouvement === "recharge"
+            ? "Il suit sa Recharge, dans le Voyage : la modifier (montant, devise, date, source) ou la supprimer le met à jour."
+            : "Il change avec le Voyage (prélèvement, Recharges puisées dans le Budget courant)."
       }</p>
       <div class="actions">
         <button type="button" id="fermer">Fermer</button>

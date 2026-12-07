@@ -1,10 +1,19 @@
 // Le Budget courant : sa Balance et ses Transferts. Module pur.
 //
 // Les Transferts ne sont pas stockés (voir format.ts) : ils se dérivent du
-// Voyage actif et des Voyages archivés.
+// Voyage actif et des Voyages archivés. Ce sont des lectures dérivées : elles
+// ne lèvent jamais, même sur une donnée abîmée (un montant non fini reste tel
+// quel), pour que l'app s'affiche toujours.
+//
+// Une Recharge du Voyage puisée dans le Budget courant donne un Transfert de
+// `montantRecharge` : la Recharge en CAD au Taux qu'elle a figé, arrondie au
+// centime. Le Voyage compte ce même montant (voir `enCAD` dans budget.ts) :
+// l'argent qui part du Budget courant et y revient se conserve exactement.
 
-import { toLocal } from "./budget";
-import type { EntreeBudget, EtatV2, Voyage } from "./format";
+import { montantRecharge } from "./budget";
+import { LOCAL, type EntreeBudget, type EntreeVoyage, type EtatV2, type Voyage } from "./format";
+
+export { montantRecharge };
 
 /** Prélèvement, Recharge du voyage, Retour de la Balance ou Déficit reporté. */
 export type Mouvement = "prelevement" | "recharge" | "retour" | "deficit";
@@ -31,7 +40,7 @@ export function transferts(etat: EtatV2): Transfert[] {
     if (v.withdrawal !== 0) liste.push({ ...base, mouvement: "prelevement", montant: -v.withdrawal, date: v.createdAt });
     for (const e of v.entries)
       if (e.kind === "topup" && e.source === "budget")
-        liste.push({ ...base, mouvement: "recharge", montant: -toLocal(e), date: e.date, entreeId: e.id });
+        liste.push({ ...base, mouvement: "recharge", montant: 0 - montantRecharge(e), date: e.date, entreeId: e.id });
   };
   for (const a of etat.archived) {
     duVoyage(a, true);
@@ -73,6 +82,42 @@ export function balanceDisponible(etat: EtatV2): number {
  */
 export function balanceApresPrelevement(etat: EtatV2, prelevement: number): number {
   return balanceDisponible(etat) - prelevement;
+}
+
+/**
+ * La Balance du Budget courant dans laquelle une Recharge de Voyage puise :
+ * celle d'aujourd'hui, sans le Transfert de la Recharge `entreeId` (qu'on est
+ * en train de modifier) s'il existe. Sans `entreeId`, la Balance d'aujourd'hui.
+ */
+export function balanceHorsRecharge(etat: EtatV2, entreeId?: string): number {
+  const propre =
+    entreeId === undefined
+      ? undefined
+      : transferts(etat).find((t) => !t.archive && t.mouvement === "recharge" && t.entreeId === entreeId);
+  return balanceBudget(etat) - (propre?.montant ?? 0);
+}
+
+/**
+ * La Balance du Budget courant qui résultera d'une Recharge puisée dans le
+ * Budget courant : au Taux figé de la Recharge `entreeId` si elle existe déjà
+ * (une modification ne le change pas), au Taux courant du Voyage actif sinon.
+ * Négative : l'écran l'annonce, sans bloquer.
+ *
+ * Ne lève jamais : sans Voyage actif, avec une devise hors du Voyage, un
+ * montant illisible ou un résultat non fini (débordement, Taux 0), elle rend
+ * NaN, que l'écran n'affiche pas.
+ */
+export function balanceApresRecharge(
+  etat: EtatV2,
+  recharge: Pick<EntreeVoyage, "amount" | "currency"> & { entreeId?: string },
+): number {
+  const t = etat.trip;
+  if (!t || !Number.isFinite(recharge.amount)) return Number.NaN;
+  if (recharge.currency !== LOCAL && recharge.currency !== t.foreign) return Number.NaN;
+  const existante = recharge.entreeId === undefined ? undefined : t.entries.find((e) => e.id === recharge.entreeId);
+  const rate = existante?.rate ?? t.rate.value;
+  const resultat = balanceHorsRecharge(etat, recharge.entreeId) - montantRecharge({ ...recharge, rate });
+  return Number.isFinite(resultat) ? resultat : Number.NaN;
 }
 
 /** Achats, Recharges et Transferts, du plus récent au plus ancien (le Solde de départ ferme la liste, à part). */
