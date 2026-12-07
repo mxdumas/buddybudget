@@ -2,7 +2,8 @@
 title: Rappel de sauvegarde
 labels: [enhancement]
 status: open
-assignee:
+assignee: claude:orchestrateur
+claimed-at: 2026-12-07T13:50:44Z
 blocked-by: [BUD.11]
 from: BUD.09
 ---
