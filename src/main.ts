@@ -1,5 +1,6 @@
 import "./style.css";
 import { CURRENCIES, summarize, toLocal, type Currency, type Entry, type Trip } from "./budget";
+import { esc } from "./html";
 import { fetchRate, rafraichirTaux } from "./rates";
 import { lireAppareil, noterChangement, noterSauvegarde } from "./appareil";
 import { assurerStockagePersistant, etatStockagePersistant, type EtatPersistance } from "./persistance";
@@ -28,23 +29,23 @@ const todayYmd = () => {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 };
 
+// `money` et `fmtDate` servent dans du HTML : leur sortie est déjà échappée.
 const money = (n: number, c: Currency) =>
-  new Intl.NumberFormat("fr-CA", { style: "currency", currency: c }).format(n);
-
-const esc = (s: string) =>
-  s.replace(/[&<>"']/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[ch]!);
+  esc(new Intl.NumberFormat("fr-CA", { style: "currency", currency: c }).format(n));
 
 const fmtDate = (iso: string, withTime = false) =>
-  new Date(iso.length === 10 ? `${iso}T12:00:00` : iso).toLocaleDateString("fr-CA", {
-    day: "numeric",
-    month: "short",
-    ...(withTime ? { hour: "2-digit", minute: "2-digit" } : {}),
-  });
+  esc(
+    new Date(iso.length === 10 ? `${iso}T12:00:00` : iso).toLocaleDateString("fr-CA", {
+      day: "numeric",
+      month: "short",
+      ...(withTime ? { hour: "2-digit", minute: "2-digit" } : {}),
+    }),
+  );
 
 const parseAmount = (v: FormDataEntryValue | null) => Number(String(v ?? "").replace(",", "."));
 
 const currencyOptions = (selected: Currency) =>
-  CURRENCIES.map((c) => `<option ${c === selected ? "selected" : ""}>${c}</option>`).join("");
+  CURRENCIES.map((c) => `<option ${c === selected ? "selected" : ""}>${esc(c)}</option>`).join("");
 
 const boutonSauvegarde = `<button class="icone" id="ouvrir-sauvegarde" aria-label="Sauvegarde" title="Sauvegarde">⚙</button>`;
 
@@ -83,8 +84,8 @@ function renderSetup() {
     <form id="setup" class="card stack">
       <h2>Nouveau voyage</h2>
       <div class="row">
-        <label>Départ<input type="date" name="start" value="${today}" required /></label>
-        <label>Retour<input type="date" name="end" value="${today}" required /></label>
+        <label>Départ<input type="date" name="start" value="${esc(today)}" required /></label>
+        <label>Retour<input type="date" name="end" value="${esc(today)}" required /></label>
       </div>
       <div class="row">
         <label>Devise locale<select name="local">${currencyOptions("CAD")}</select></label>
@@ -174,8 +175,8 @@ function renderMain(t: Trip) {
       </div>
       <p class="hint">${
         s.phase === "before"
-          ? `Départ le ${fmtDate(t.start)} · ${s.days} jours`
-          : `${s.remainingDays} jour${s.remainingDays > 1 ? "s" : ""} restant${s.remainingDays > 1 ? "s" : ""} sur ${s.days}`
+          ? `Départ le ${fmtDate(t.start)} · ${esc(s.days)} jours`
+          : `${esc(s.remainingDays)} jour${s.remainingDays > 1 ? "s" : ""} restant${s.remainingDays > 1 ? "s" : ""} sur ${esc(s.days)}`
       }</p>`;
   }
 
@@ -187,7 +188,7 @@ function renderMain(t: Trip) {
           const other = e.currency === t.local ? t.foreign : t.local;
           const otherAmount = e.currency === t.local ? e.amount * e.rate : toLocal(t, e);
           return `
-          <li class="entry ${e.kind}" data-id="${e.id}">
+          <li class="entry ${esc(e.kind)}" data-id="${esc(e.id)}">
             <div>
               <span class="note">${esc(e.note) || (e.kind === "purchase" ? "Achat" : "Recharge")}</span>
               <span class="hint">${fmtDate(e.date, true)}</span>
@@ -223,7 +224,7 @@ function renderMain(t: Trip) {
     <section class="card rate">
       <div>
         <span class="label">Taux</span>
-        <strong>1 ${t.local} = ${rate.toFixed(4)} ${t.foreign}</strong>
+        <strong>1 ${esc(t.local)} = ${esc(rate.toFixed(4))} ${esc(t.foreign)}</strong>
         <span class="hint">${t.rate.manual ? "Saisi à la main" : "Récupéré"} le ${fmtDate(t.rate.fetchedAt, true)}${online ? "" : " · hors-ligne"}</span>
       </div>
       <button id="edit-rate">Modifier</button>
@@ -258,8 +259,8 @@ function openEntry(t: Trip, kind: Entry["kind"], existing?: Entry) {
     <form method="dialog" class="stack">
       <h2>${existing ? `Modifier ${label.toLowerCase()}` : label}</h2>
       <div class="row amount-row">
-        <label>Montant<input type="number" name="amount" inputmode="decimal" step="0.01" min="0" required value="${existing?.amount ?? ""}" /></label>
-        <label>Devise<select name="currency">${currencies.map((c) => `<option ${c === cur ? "selected" : ""}>${c}</option>`).join("")}</select></label>
+        <label>Montant<input type="number" name="amount" inputmode="decimal" step="0.01" min="0" required value="${esc(existing?.amount ?? "")}" /></label>
+        <label>Devise<select name="currency">${currencies.map((c) => `<option ${c === cur ? "selected" : ""}>${esc(c)}</option>`).join("")}</select></label>
       </div>
       <label>Note (facultatif)<input type="text" name="note" maxlength="80" value="${esc(existing?.note ?? "")}" /></label>
       <div class="actions">
@@ -304,8 +305,8 @@ function openRate(t: Trip) {
   dialog.innerHTML = `
     <form method="dialog" class="stack">
       <h2>Taux de change</h2>
-      <label>1 ${t.local} = ? ${t.foreign}
-        <input type="number" name="rate" inputmode="decimal" step="any" min="0" required value="${t.rate.value}" />
+      <label>1 ${esc(t.local)} = ? ${esc(t.foreign)}
+        <input type="number" name="rate" inputmode="decimal" step="any" min="0" required value="${esc(t.rate.value)}" />
       </label>
       <p class="hint">Le nouveau taux s'applique aux prochaines entrées. Les entrées déjà saisies gardent leur taux.</p>
       <div class="actions">
@@ -348,7 +349,7 @@ function renderSauvegarde() {
       <button class="primary" id="sauvegarder" ${sauvegardeEnCours ? "disabled" : ""}>Sauvegarder</button>
       <p class="hint">Dernière sauvegarde : ${
         derniereSauvegarde
-          ? new Date(derniereSauvegarde).toLocaleString("fr-CA", { dateStyle: "long", timeStyle: "short" })
+          ? esc(new Date(derniereSauvegarde).toLocaleString("fr-CA", { dateStyle: "long", timeStyle: "short" }))
           : "jamais"
       }</p>
     </section>
