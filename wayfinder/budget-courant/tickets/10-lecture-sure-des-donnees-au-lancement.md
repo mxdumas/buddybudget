@@ -16,10 +16,16 @@ L'app garde son comportement actuel (un seul Voyage, sur `buddybudget.trip`) : s
 
 ## Acceptance criteria
 
-- [ ] Un module pur `format` expose `lire(json inconnu)` qui rend l'état v1 (un Voyage ou `null`) ou une erreur typée : illisible, version inconnue, version trop récente.
-- [ ] Au lancement, une donnée illisible n'est jamais écrite par-dessus : l'app affiche un écran d'erreur, sans rien enregistrer (le bouton Restaurer arrive avec BUD.12).
-- [ ] Tests Vitest : un Voyage v1 réel (anonymisé, avec un Achat hors voyage) est lu tel quel ; absence de clé → `null` ; JSON invalide et objet sans forme de Voyage → erreur ; objet avec un `version` inconnu → erreur.
+- [x] Un module pur `format` expose `lire(json inconnu)` qui rend l'état v1 (un Voyage ou `null`) ou une erreur typée : illisible, version inconnue, version trop récente.
+- [x] Au lancement, une donnée illisible n'est jamais écrite par-dessus : l'app affiche un écran d'erreur, sans rien enregistrer (le bouton Restaurer arrive avec BUD.12).
+- [x] Tests Vitest : un Voyage v1 réel (anonymisé, avec un Achat hors voyage) est lu tel quel ; absence de clé → `null` ; JSON invalide et objet sans forme de Voyage → erreur ; objet avec un `version` inconnu → erreur.
 
 ## Answer
+
+- `src/format.ts`, module pur : `lire(donnee: unknown)` prend une valeur déjà parsée (contenu d'une clé, ou plus tard le `data` d'une Sauvegarde) et rend `{ ok: true, etat }` (un Voyage ou `null`) ou `{ ok: false, erreur }` avec `illisible`, `version-inconnue` ou `version-trop-recente` (et sa version). `lireTexte(string | null)` parse la valeur brute du localStorage (clé absente → `null`, JSON invalide → illisible).
+- Extensible sans réécrire `lire` : un valideur par version et une table de migrations n → n+1 ; la v2 ajoutera son valideur, la migration 1 → 2, et montera `VERSION_COURANTE`. Pas de champ `version` = v1 ; une version entière > courante = trop récente ; tout autre `version` (texte, non entier, ≤ 0, ou `1` explicite, que la v1 ne porte jamais) = inconnue.
+- La v1 est validée champ par champ (types et devises, pas les plages de valeurs), pour qu'une donnée écrite par l'app actuelle passe toujours.
+- `storage.ts` : `loadTrip()` rend la lecture ; `saveTrip()` refuse d'écrire (exception) tant qu'une lecture n'a pas réussi. `main.ts` : en cas d'échec, écran « Lecture impossible » avec le message de l'erreur, sans rendu, taux ni écouteurs ; un emplacement `#restaurer` attend BUD.12.
+- Tests : 28 nouveaux dans `src/format.test.ts`. Pas de vérification dans un vrai navigateur (pas d'affichage dans l'environnement).
 
 ## Comments
