@@ -1,0 +1,73 @@
+import { describe, expect, it } from "vitest";
+import type { Appareil } from "./appareil";
+import { jourLocal } from "./jour";
+import { afficherRappel } from "./rappel";
+
+// Dates locales (constructeur à composantes) : les tests ne dépendent pas du fuseau.
+const maintenant = new Date(2026, 11, 7, 10, 0, 0);
+const ilYa = (jours: number, heures = 0) =>
+  new Date(maintenant.getTime() - (jours * 24 + heures) * 3_600_000).toISOString();
+const aujourdhui = jourLocal(maintenant);
+const hier = jourLocal(new Date(2026, 11, 6, 23, 59));
+
+describe("jourLocal", () => {
+  it("donne la date locale AAAA-MM-JJ", () => {
+    expect(jourLocal(new Date(2026, 0, 5, 0, 1))).toBe("2026-01-05");
+    expect(jourLocal(new Date(2026, 11, 31, 23, 59))).toBe("2026-12-31");
+  });
+});
+
+describe("afficherRappel", () => {
+  it.each<[string, Appareil, boolean]>([
+    ["jamais sauvegardé, sans changement", {}, false],
+    ["jamais sauvegardé, avec un changement", { dernierChangement: ilYa(0, 1) }, true],
+    [
+      "Sauvegarde de moins de 7 jours, changé depuis",
+      { derniereSauvegarde: ilYa(6, 23), dernierChangement: ilYa(0, 1) },
+      false,
+    ],
+    [
+      "Sauvegarde de plus de 7 jours, sans changement depuis",
+      { derniereSauvegarde: ilYa(10), dernierChangement: ilYa(11) },
+      false,
+    ],
+    [
+      "Sauvegarde de plus de 7 jours, changé depuis",
+      { derniereSauvegarde: ilYa(7, 1), dernierChangement: ilYa(0, 1) },
+      true,
+    ],
+    [
+      "fermé aujourd'hui",
+      { derniereSauvegarde: ilYa(10), dernierChangement: ilYa(0, 1), rappelFerme: aujourdhui },
+      false,
+    ],
+    [
+      "fermé hier : il revient",
+      { derniereSauvegarde: ilYa(10), dernierChangement: ilYa(0, 1), rappelFerme: hier },
+      true,
+    ],
+    [
+      // La Restauration note un changement après la dernière Sauvegarde.
+      "Restauration sans Sauvegarde récente",
+      { derniereSauvegarde: ilYa(30), dernierChangement: ilYa(0, 0.1) },
+      true,
+    ],
+    [
+      "Restauration après « Sauvegarder d'abord » : Sauvegarde trop récente",
+      { derniereSauvegarde: ilYa(0, 0.2), dernierChangement: ilYa(0, 0.1) },
+      false,
+    ],
+    [
+      "forcé (fin d'un Voyage) malgré une Sauvegarde de moins de 7 jours",
+      { derniereSauvegarde: ilYa(1), dernierChangement: ilYa(0, 1), rappelForce: true },
+      true,
+    ],
+    [
+      "forcé puis fermé aujourd'hui",
+      { derniereSauvegarde: ilYa(1), dernierChangement: ilYa(0, 1), rappelForce: true, rappelFerme: aujourdhui },
+      false,
+    ],
+  ])("%s", (_, appareil, attendu) => {
+    expect(afficherRappel(appareil, maintenant)).toBe(attendu);
+  });
+});

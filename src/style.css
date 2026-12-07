@@ -124,3 +124,16 @@ dialog::backdrop { background: rgb(0 0 0 / 0.45); }
 .resume ul { margin: 0; padding-left: 1.2em; }
 .avertissement { margin: 0; color: var(--neg); font-size: 0.9rem; }
 button.danger-plein { background: var(--neg); border-color: var(--neg); color: #fff; }
+
+.rappel {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 14px;
+  border-radius: 14px;
+  border: 1px solid var(--accent);
+  background: color-mix(in srgb, var(--accent) 12%, var(--card));
+}
+.rappel p { margin: 0; flex: 1; font-size: 0.9rem; }
+.rappel-actions { display: flex; align-items: center; gap: 8px; }
+.rappel-actions button.primary { padding: 8px 12px; }

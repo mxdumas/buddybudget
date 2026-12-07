@@ -1,3 +1,4 @@
+import { noterChangement } from "./appareil";
 import type { Trip } from "./budget";
 import { lireTexte, type EtatCourant, type ErreurLecture, type Lecture } from "./format";
 
@@ -59,8 +60,16 @@ export function donneesStockees(): unknown {
   return brut === null ? null : JSON.parse(brut);
 }
 
-export function saveTrip(trip: Trip | null): void {
+/**
+ * Écrit les données. Toute écriture du parent (Voyage créé, entrée ajoutée,
+ * modifiée ou supprimée, Taux saisi ou récupéré, Terminer, Restauration) note
+ * le marqueur « changé depuis » dans `buddybudget.device`, une fois l'écriture
+ * réussie. `automatique` : la mise à jour du Taux faite par l'app seule, qui
+ * n'est pas une saisie du parent et ne compte pas comme un changement.
+ */
+export function saveTrip(trip: Trip | null, origine: "parent" | "automatique" = "parent"): void {
   if (!lisible) throw new Error("Écriture refusée : les données stockées n'ont pas pu être lues.");
   if (trip) localStorage.setItem(KEY, JSON.stringify(trip));
   else localStorage.removeItem(KEY);
+  if (origine === "parent") noterChangement(new Date());
 }
