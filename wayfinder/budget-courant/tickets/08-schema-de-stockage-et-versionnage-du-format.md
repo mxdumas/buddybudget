@@ -34,3 +34,5 @@ Décidé avec le parent le 2026-12-07 (interrogatoire). Détail et options écar
 - **ADR** : 0001 rédigé. Pas de nouveau terme au glossaire : ce sont des détails d'implémentation.
 
 ## Comments
+
+- 2026-12-07 (le parent, pendant les Livraisons) : la migration n'est pas silencieuse. L'app détecte la version et propose la mise à jour, en commençant par une Sauvegarde obligatoire. Voir SPEC.md, « Parcours de migration ». Remplace « migration automatique et silencieuse » ci-dessus ; la consigne de faire une Sauvegarde avant le déploiement n'est plus nécessaire, le parcours l'impose.

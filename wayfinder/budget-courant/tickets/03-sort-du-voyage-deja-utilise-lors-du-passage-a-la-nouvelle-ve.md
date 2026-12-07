@@ -37,3 +37,5 @@ Décidé le 2026-12-06 (interrogatoire).
   1. Les ~8 $ sont en CAD. On continue en CAD.
   2. Le Voyage est terminé (date de retour passée). Faute de Budget courant, le parent y a saisi au moins un Achat qui n'a rien à voir avec le voyage. À trancher : le Voyage archivé le garde-t-il tel quel ?
   3. Sauvegarde : oui, avant tout déploiement. Le parent veut en plus s'assurer de ne jamais perdre le localStorage (et donc tout le budget) : voir la question de durabilité des données sur la Carte.
+
+- 2026-12-07 (le parent, pendant les Livraisons) : la migration n'est pas silencieuse. L'app détecte la version et propose la mise à jour, en commençant par une Sauvegarde obligatoire. Voir SPEC.md, « Parcours de migration ». Remplace « migration automatique et silencieuse » ci-dessus ; la consigne de faire une Sauvegarde avant le déploiement n'est plus nécessaire, le parcours l'impose.

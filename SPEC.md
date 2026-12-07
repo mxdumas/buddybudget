@@ -105,7 +105,7 @@ Un dialogue montre la Balance du Voyage en CAD, calculée avec le Taux propre à
 - **Restaurer** : on choisit un fichier. L'app affiche d'abord la date du fichier et un résumé (Balance du Budget courant, Voyage actif, nombre de Voyages archivés). La confirmation propose « Sauvegarder d'abord » (facultatif). La Restauration remplace toutes les données, sans jamais fusionner.
   - Un fichier invalide ou étranger est refusé sans rien toucher.
   - Un fichier fait par une version plus récente de l'app est refusé sans rien toucher : « Mettez l'app à jour ».
-  - Un fichier fait par n'importe quelle version plus ancienne est accepté : il passe par la même migration qu'au lancement.
+  - Un fichier fait par n'importe quelle version plus ancienne est accepté. La confirmation annonce qu'il sera mis à jour au format courant ; le fichier lui-même tient lieu de Sauvegarde, et la migration se fait à la Restauration, sans repasser par le parcours de migration.
 - La **date de la dernière Sauvegarde**.
 - L'**état du stockage persistant**, en une ligne (accordé ou non). Il ne s'affiche nulle part ailleurs.
 - Ni sauvegarde partielle, ni chiffrement, ni sauvegarde automatique.
@@ -127,19 +127,29 @@ Le détail et les options écartées sont dans l'[ADR 0001](docs/adr/0001-format
 
 - Tout l'état tient dans une seule clé, `buddybudget.data`, réécrite en entier à chaque changement. Elle porte un champ entier `version`. Le format de cette spec est la **version 2**.
 - La **version 1** est l'ancien format : un seul Voyage, sous la clé `buddybudget.trip`, sans champ `version`.
-- Un seul point d'entrée lit toute donnée inconnue (au lancement comme à la Restauration) et la fait passer par la chaîne de migrations vN → vN+1 jusqu'à la version courante. Aucune étape n'est jamais retirée.
+- Un seul point d'entrée lit toute donnée inconnue (au lancement comme à la Restauration) et détecte sa version. La chaîne de migrations vN → vN+1 la mène jusqu'à la version courante. Aucune étape n'est jamais retirée.
+- Au lancement, une donnée d'une version plus ancienne n'est **jamais migrée en silence** : l'app ouvre le parcours de migration (ci-dessous).
 - `buddybudget.trip` n'est jamais effacée. Avant toute migration future qui réécrit `buddybudget.data`, l'ancienne valeur est copiée sous `buddybudget.data.v<N>` ; seule la plus récente est gardée.
 - La Sauvegarde est une enveloppe fixe `{ app: "buddybudget", savedAt: <ISO>, data: <état stocké tel quel> }`. Pour la v1, `data` est l'ancien Voyage, ou `null`.
 - Les données propres à l'appareil (date de la dernière Sauvegarde, marqueur « changé depuis », fermeture du Rappel) vivent dans `buddybudget.device`, hors Sauvegarde et sans version.
 - **Ne jamais écrire par-dessus ce qu'on ne sait pas lire** : si les données sont illisibles ou d'une version inconnue au lancement, l'app n'écrit rien, affiche une erreur et propose la Restauration.
 
-### Migration v1 → v2
+### Parcours de migration
 
-Automatique et silencieuse au premier lancement de la version 2 : ni écran ni confirmation.
+Quand l'app détecte au lancement des données d'une version plus ancienne que la sienne, elle ne les touche pas et ouvre un écran « Mise à jour des données », à la place des onglets :
+
+1. L'écran annonce la mise à jour (ancienne version → nouvelle) et ce qu'elle change, en une ou deux phrases.
+2. **Sauvegarder d'abord**, obligatoire : le même geste que dans l'écran ⚙ (partage, ou téléchargement à défaut). Le bouton suivant reste inactif tant qu'une Sauvegarde des données actuelles n'a pas réussi pendant ce parcours.
+3. **Mettre à jour** : la migration s'exécute, l'ancienne valeur reste en place (`buddybudget.trip` pour la v1, `buddybudget.data.v<N>` ensuite), puis l'app s'ouvre sur l'onglet Budget.
+
+Tant que le parent n'a pas mis à jour, rien n'est écrit : l'app reste sur cet écran, qui propose aussi Restaurer. Le même parcours sert à toute migration future.
+
+### Migration v1 → v2
 
 - Le Budget courant est créé avec un Solde de départ à 0 et aucune entrée.
 - L'ancien Voyage, s'il existe, devient le **Voyage actif**, avec toutes ses entrées telles quelles, même celles qui n'ont rien à voir avec le voyage. Son nom est « Voyage » suivi de sa devise étrangère (« Voyage USD ») ; apport = son Budget initial, prélèvement = 0 ; ses Recharges ont la source « Extérieur ».
 - Le parent le renomme s'il le veut, puis le termine par le flux normal : sa Balance revient au Budget courant par un Transfert.
+- Sans ancien Voyage (`null`), la migration se fait sans parcours : il n'y a rien à sauvegarder.
 - Un ancien Voyage dont la devise locale n'est pas CAD est traité comme illisible : rien n'est écrit, l'app propose la Restauration.
 
 ## Taux de change
@@ -161,8 +171,8 @@ Automatique et silencieuse au premier lancement de la version 2 : ni écran ni c
 
 ## Ordre de sortie
 
-1. **Version Sauvegarde**, sur l'ancien format v1 : écran ⚙ (Sauvegarder, Restaurer, date de la dernière Sauvegarde, stockage persistant), Rappel de sauvegarde, `persist()`, Sauvegarde déjà dans l'enveloppe, et lecture qui n'écrase jamais l'illisible. Le parent fait une Sauvegarde avec cette version.
-2. **Version 2**, qui migre les données et apporte le Budget courant, les onglets, la création à deux sources, les Transferts, la fin et la suppression d'un Voyage, et les Archives.
+1. **Version Sauvegarde**, sur l'ancien format v1 : écran ⚙ (Sauvegarder, Restaurer, date de la dernière Sauvegarde, stockage persistant), Rappel de sauvegarde, `persist()`, Sauvegarde déjà dans l'enveloppe, et lecture qui n'écrase jamais l'illisible.
+2. **Version 2**, qui migre les données par le parcours de migration (Sauvegarde obligatoire d'abord) et apporte le Budget courant, les onglets, la création à deux sources, les Transferts, la fin et la suppression d'un Voyage, et les Archives.
 
 D'ici la version 2, consigne au parent : ne pas appuyer sur « Terminer le voyage » dans la version installée, qui efface tout.
 
