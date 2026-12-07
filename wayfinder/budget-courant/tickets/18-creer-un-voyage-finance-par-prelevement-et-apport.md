@@ -2,7 +2,8 @@
 title: Créer un Voyage financé par prélèvement et apport
 labels: [enhancement]
 status: open
-assignee:
+assignee: claude:orchestrateur
+claimed-at: 2026-12-07T15:13:03Z
 blocked-by: [BUD.15]
 from: BUD.09
 ---
