@@ -1,4 +1,5 @@
-import { LOCAL, type Currency, type Voyage } from "./format";
+import { LOCAL, type Currency, type EtatV2 } from "./format";
+import { modifierTaux } from "./operations";
 
 /** Unités de `foreign` pour 1 unité de `local`, via Frankfurter (taux BCE). */
 export async function fetchRate(local: Currency, foreign: Currency): Promise<number> {
@@ -21,20 +22,23 @@ export async function fetchRate(local: Currency, foreign: Currency): Promise<num
 }
 
 /**
- * Récupère le Taux du Voyage actif (CAD → devise étrangère) et le lui applique. Si le Voyage a changé
- * pendant l'attente (une Restauration l'a remplacé), rien n'est modifié :
- * `perime`. Un échec de la récupération remonte.
+ * Récupère le Taux du Voyage actif (CAD → devise étrangère) et rend le dernier
+ * état (`etatCourant()` relu après l'attente) avec ce Taux, sans jamais
+ * modifier un état existant : ce qui a été écrit pendant l'attente est gardé.
+ * Si le Voyage a changé pendant l'attente (supprimé, ou remplacé par une
+ * Restauration, ou d'une autre devise), rien n'est appliqué : `perime`.
+ * Un échec de la récupération remonte.
  */
 export async function rafraichirTaux(
-  voyageCourant: () => Voyage | null,
+  etatCourant: () => EtatV2,
   recuperer: (local: Currency, foreign: Currency) => Promise<number> = fetchRate,
   /** Date de la récupération ; par défaut, la fin de l'attente. */
   quand?: Date,
-): Promise<"aucun" | "perime" | "ok"> {
-  const t = voyageCourant();
+): Promise<"aucun" | "perime" | EtatV2> {
+  const t = etatCourant().trip;
   if (!t) return "aucun";
   const value = await recuperer(LOCAL, t.foreign);
-  if (voyageCourant() !== t) return "perime";
-  t.rate = { value, fetchedAt: (quand ?? new Date()).toISOString(), manual: false };
-  return "ok";
+  const etat = etatCourant();
+  if (etat.trip?.id !== t.id || etat.trip.foreign !== t.foreign) return "perime";
+  return modifierTaux(etat, { value, manual: false, maintenant: quand ?? new Date() });
 }

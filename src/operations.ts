@@ -7,7 +7,7 @@
 // Achats et Recharges du Voyage actif. BUD.16 : terminer le Voyage actif.
 // BUD.18 : créer un Voyage (prélèvement et apport), modifier son financement,
 // le renommer. BUD.19 : la source d'une Recharge de Voyage (Extérieur ou
-// Budget courant).
+// Budget courant). BUD.20 : supprimer le Voyage actif.
 
 import { auCentime } from "./argent";
 import { balanceVoyage } from "./budget";
@@ -23,6 +23,14 @@ import {
   type VoyageArchive,
 } from "./format";
 import { estJour } from "./jour";
+
+/**
+ * Une opération, prête à s'appliquer : les écrans la passent à `appliquer`,
+ * qui la calcule sur l'état courant au moment où le parent enregistre, jamais
+ * sur celui de l'ouverture d'un dialogue. Ce qui s'est écrit entre-temps (le
+ * Taux récupéré en fond) est ainsi gardé.
+ */
+export type Operation = (etat: EtatV2) => EtatV2;
 
 /** Ré-export : l'arrondi vit dans `argent.ts`. */
 export { auCentime } from "./argent";
@@ -329,4 +337,22 @@ export function terminerVoyage(etat: EtatV2, options: { maintenant: Date; sort?:
   }
   const archive: VoyageArchive = { ...t, archivedAt: maintenant.toISOString(), ...fin };
   return { ...etat, trip: null, archived: [...etat.archived, archive] };
+}
+
+// ---------- Supprimer le Voyage actif ----------
+
+/**
+ * Supprime le Voyage actif, créé par erreur ou pour un essai, même s'il a des
+ * entrées : `trip` devient `null`. Ses Transferts (prélèvement, Recharges
+ * puisées dans le Budget courant) étant dérivés, ils disparaissent avec lui, et
+ * la Balance du Budget courant revient à ce qu'elle serait sans ce Voyage.
+ * Il ne va pas dans les Archives, qui restent telles quelles.
+ *
+ * Il n'existe aucune opération qui supprime un Voyage archivé : il est définitif.
+ *
+ * Refus (erreur, rien ne doit s'écrire) : aucun Voyage actif.
+ */
+export function supprimerVoyage(etat: EtatV2): EtatV2 {
+  voyageActif(etat);
+  return { ...etat, trip: null };
 }

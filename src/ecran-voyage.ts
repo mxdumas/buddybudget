@@ -4,9 +4,12 @@
 // apport » se modifie depuis l'écran du Voyage actif. « Terminer le voyage »
 // (BUD.16) archive le Voyage et renvoie sa Balance. Une Recharge vient de
 // l'extérieur ou du Budget courant (BUD.19), avec la Balance qui en résultera.
+// « Supprimer le voyage » (BUD.20) l'efface, avec ses Transferts, sans l'archiver.
 //
-// Les changements passent par les opérations pures de `operations.ts` : un
-// dialogue fait `preventDefault()`, ne se ferme qu'en cas de succès et dit
+// Les changements passent par les opérations pures de `operations.ts`, que
+// `appliquer` calcule sur l'état courant au moment de l'enregistrement (jamais
+// sur celui de l'ouverture du dialogue : un Taux récupéré entre-temps reste).
+// Un dialogue fait `preventDefault()`, ne se ferme qu'en cas de succès et dit
 // pourquoi une saisie est refusée.
 
 import { auCentimeSur } from "./argent";
@@ -40,10 +43,14 @@ import {
   modifierTaux,
   renommerVoyage,
   supprimerEntreeVoyage,
+  supprimerVoyage,
   terminerVoyage,
+  type Operation,
   type SortDeficit,
 } from "./operations";
+import { type Issue } from "./partage";
 import { fetchRate } from "./rates";
+import { brancherSauverAvant, htmlSauverAvant } from "./sauver-avant";
 
 export interface ContexteVoyage {
   /** Où dessiner le contenu de l'onglet. */
@@ -51,12 +58,20 @@ export interface ContexteVoyage {
   dialog: HTMLDialogElement;
   etat: EtatV2;
   online: boolean;
-  /** Écrit un nouvel état (rendu par `operations.ts`) et redessine. */
-  appliquer: (nouvel: EtatV2) => void;
+  /**
+   * Calcule l'opération sur l'état courant, ferme le dialogue, écrit et
+   * redessine. Une saisie refusée lève son erreur : rien n'est écrit.
+   */
+  appliquer: (operation: Operation) => void;
   /** Redessine sans écrire. */
   redessiner: () => void;
-  /** Écrit l'état du Voyage terminé, force le Rappel et revient à l'onglet Budget. */
-  terminer: (nouvel: EtatV2) => void;
+  /** Comme `appliquer`, pour la fin du Voyage : force le Rappel et revient à l'onglet Budget. */
+  terminer: (operation: Operation) => void;
+  /** Comme `appliquer`, pour la suppression du Voyage : revient à l'onglet Budget. */
+  supprimer: (operation: Operation) => void;
+  /** Le geste Sauvegarder de l'écran ⚙ (« Sauvegarder d'abord »), à appeler dans le geste du parent. */
+  sauvegarder: () => Promise<Issue | undefined>;
+  sauvegardeEnCours: () => boolean;
 }
 
 /** Le formulaire de création est ouvert (état d'écran, jamais stocké). */
@@ -79,8 +94,9 @@ let brouillon: Brouillon | null = null;
 
 /**
  * Le dernier état dessiné. Un dialogue d'entrée ouvert peut survivre à un
- * rendu (Taux récupéré en fond, écrit pendant la saisie) : il lit l'état ici,
- * jamais celui de son ouverture, pour son aperçu comme pour l'opération.
+ * rendu (Taux récupéré en fond, écrit pendant la saisie) : son aperçu lit
+ * l'état ici, jamais celui de son ouverture. (L'opération, elle, reçoit
+ * l'état courant de `appliquer`.)
  */
 let etatRendu: EtatV2 | null = null;
 /** Recalcule l'aperçu du dialogue ouvert après un rendu (`null` : rien à recalculer). */
@@ -251,25 +267,24 @@ function renderCreation(ctx: ContexteVoyage) {
   form.addEventListener("submit", (e) => {
     e.preventDefault();
     const f = new FormData(form);
-    let nouvel: EtatV2;
+    const saisie = {
+      id: crypto.randomUUID(),
+      nom: String(f.get("name") ?? ""),
+      start: String(f.get("start") ?? ""),
+      end: String(f.get("end") ?? ""),
+      foreign: foreign.value as Currency,
+      ...lireFinancement(form),
+      rate: { value: parseAmount(f.get("rate")), manual: !recupere },
+      maintenant: new Date(),
+    };
     try {
-      nouvel = creerVoyage(ctx.etat, {
-        id: crypto.randomUUID(),
-        nom: String(f.get("name") ?? ""),
-        start: String(f.get("start") ?? ""),
-        end: String(f.get("end") ?? ""),
-        foreign: foreign.value as Currency,
-        ...lireFinancement(form),
-        rate: { value: parseAmount(f.get("rate")), manual: !recupere },
-        maintenant: new Date(),
-      });
+      ctx.appliquer((etat) => creerVoyage(etat, saisie));
     } catch (err) {
       alert(err instanceof Error ? err.message : "Saisie invalide.");
       return;
     }
     creationOuverte = false;
     brouillon = null;
-    ctx.appliquer(nouvel);
   });
 }
 
@@ -362,7 +377,8 @@ function renderActif(ctx: ContexteVoyage, t: Voyage) {
       </div>
       <button id="edit-rate">Modifier</button>
     </section>
-    <button id="terminer">Terminer le voyage</button>`;
+    <button id="terminer">Terminer le voyage</button>
+    <button class="danger" id="supprimer-voyage">Supprimer le voyage</button>`;
 
   const z = ctx.zone;
   z.querySelector("#renommer")!.addEventListener("click", () => openRename(ctx, t));
@@ -371,6 +387,7 @@ function renderActif(ctx: ContexteVoyage, t: Voyage) {
   z.querySelector("#edit-rate")!.addEventListener("click", () => openRate(ctx, t));
   z.querySelector("#modifier-financement")!.addEventListener("click", () => ouvrirFinancement(ctx, t));
   z.querySelector("#terminer")!.addEventListener("click", () => ouvrirTerminer(ctx, t));
+  z.querySelector("#supprimer-voyage")!.addEventListener("click", () => ouvrirSupprimer(ctx, t));
   z.querySelectorAll<HTMLElement>(".entry").forEach((li) =>
     li.addEventListener("click", () => {
       const e = t.entries.find((x) => x.id === li.dataset.id);
@@ -398,7 +415,7 @@ function openRename(ctx: ContexteVoyage, t: Voyage) {
     ev.preventDefault();
     const name = String(new FormData(form).get("name") ?? "");
     if (name.trim() === t.name) return dialog.close(); // rien à écrire
-    tenter(ctx, () => renommerVoyage(ctx.etat, name));
+    tenter(ctx, (etat) => renommerVoyage(etat, name));
   });
   dialog.showModal();
   dialog.querySelector<HTMLInputElement>("input[name=name]")!.select();
@@ -425,7 +442,8 @@ function ouvrirFinancement(ctx: ContexteVoyage, t: Voyage) {
   dialog.querySelector("#cancel")!.addEventListener("click", () => dialog.close());
   form.addEventListener("submit", (ev) => {
     ev.preventDefault();
-    tenter(ctx, () => modifierFinancement(ctx.etat, lireFinancement(form)));
+    const financement = lireFinancement(form);
+    tenter(ctx, (etat) => modifierFinancement(etat, financement));
   });
   dialog.showModal();
   dialog.querySelector<HTMLInputElement>("input[name=withdrawal]")!.select();
@@ -458,12 +476,12 @@ function openEntry(ctx: ContexteVoyage, t: Voyage, kind: EntreeVoyage["kind"], e
   dialog.querySelector("#cancel")!.addEventListener("click", () => dialog.close());
   dialog.querySelector("#del")?.addEventListener("click", () => {
     if (!existing || !confirm(`Supprimer ${libelle.demonstratif} ?`)) return;
-    tenter(ctx, () => supprimerEntreeVoyage(etatActuel(), existing.id));
+    tenter(ctx, (etat) => supprimerEntreeVoyage(etat, existing.id));
   });
   form.addEventListener("submit", (ev) => {
     ev.preventDefault();
     const f = new FormData(form);
-    tenter(ctx, () => {
+    tenter(ctx, (etat) => {
       const amount = parseAmount(f.get("amount"));
       if (!(amount > 0)) throw new Error("Le montant doit être plus grand que zéro.");
       let date: string;
@@ -481,8 +499,8 @@ function openEntry(ctx: ContexteVoyage, t: Voyage, kind: EntreeVoyage["kind"], e
         ...(kind === "topup" ? { source: lireSource(form) } : {}),
       };
       return existing
-        ? modifierEntreeVoyage(etatActuel(), existing.id, saisie)
-        : ajouterEntreeVoyage(etatActuel(), { id: crypto.randomUUID(), kind, ...saisie });
+        ? modifierEntreeVoyage(etat, existing.id, saisie)
+        : ajouterEntreeVoyage(etat, { id: crypto.randomUUID(), kind, ...saisie });
     });
   });
   dialog.showModal();
@@ -553,17 +571,27 @@ function brancherSource(
   maj();
 }
 
-/** Applique une opération ; une saisie refusée laisse le dialogue ouvert, avec la saisie, et n'écrit rien. */
-function tenter(ctx: ContexteVoyage, operation: () => EtatV2): void {
-  let nouvel: EtatV2;
+/**
+ * Applique une opération (`appliquer` par défaut) ; une saisie refusée laisse
+ * le dialogue ouvert, avec la saisie, et n'écrit rien.
+ */
+function tenter(ctx: ContexteVoyage, operation: Operation, appliquer = ctx.appliquer): void {
   try {
-    nouvel = operation();
+    appliquer(operation);
   } catch (e) {
     alert(e instanceof Error ? e.message : "Saisie invalide.");
-    return;
   }
-  ctx.dialog.close();
-  ctx.appliquer(nouvel);
+}
+
+/**
+ * L'opération d'un dialogue qui vise le Voyage `t` (terminer, supprimer) ne
+ * s'applique qu'à ce Voyage-là, même si l'état a changé depuis l'ouverture.
+ */
+function surLeVoyage(t: Voyage, operation: Operation): Operation {
+  return (etat) => {
+    if (etat.trip?.id !== t.id) throw new Error("Le voyage a changé entre-temps : rien n'a été fait.");
+    return operation(etat);
+  };
 }
 
 function openRate(ctx: ContexteVoyage, t: Voyage) {
@@ -597,7 +625,8 @@ function openRate(ctx: ContexteVoyage, t: Voyage) {
   });
   form.addEventListener("submit", (ev) => {
     ev.preventDefault();
-    tenter(ctx, () => modifierTaux(ctx.etat, { value: parseAmount(input.value), manual: !recupere, maintenant: new Date() }));
+    const taux = { value: parseAmount(input.value), manual: !recupere, maintenant: new Date() };
+    tenter(ctx, (etat) => modifierTaux(etat, taux));
   });
   dialog.showModal();
 }
@@ -658,15 +687,52 @@ function ouvrirTerminer(ctx: ContexteVoyage, t: Voyage) {
   form.addEventListener("change", () => (confirmer.disabled = deficit && !sortChoisi()));
   form.addEventListener("submit", (ev) => {
     ev.preventDefault();
-    let nouvel: EtatV2;
-    try {
-      nouvel = terminerVoyage(ctx.etat, { maintenant: new Date(), sort: deficit ? sortChoisi() : undefined });
-    } catch (e) {
-      alert(e instanceof Error ? e.message : "Impossible de terminer le voyage.");
-      return;
-    }
-    dialog.close();
-    ctx.terminer(nouvel);
+    const options = { maintenant: new Date(), sort: deficit ? sortChoisi() : undefined };
+    tenter(ctx, surLeVoyage(t, (etat) => terminerVoyage(etat, options)), ctx.terminer);
+  });
+  dialog.showModal();
+}
+
+// ---------- Supprimer le voyage ----------
+
+/** « 3 entrées seront supprimées avec lui. » */
+const nombreEntrees = (n: number) =>
+  n === 0
+    ? "Il n'a aucune entrée."
+    : n === 1
+      ? "1 entrée (Achat ou Recharge) sera supprimée avec lui."
+      : `${n} entrées (Achats et Recharges) seront supprimées avec lui.`;
+
+/**
+ * Supprime le Voyage actif, créé par erreur ou pour un essai. La confirmation
+ * donne le nombre d'entrées, dit qu'il ne va pas dans les Archives, montre la
+ * Balance du Budget courant avant → après (ses Transferts disparaissent) et
+ * propose une Sauvegarde d'abord.
+ */
+function ouvrirSupprimer(ctx: ContexteVoyage, t: Voyage) {
+  const { dialog } = ctx;
+  const avant = balanceBudget(ctx.etat);
+  const apres = balanceBudget(supprimerVoyage(ctx.etat));
+  dialog.innerHTML = `
+    <form class="stack" id="form-supprimer">
+      <h2>Supprimer « ${esc(t.name)} » ?</h2>
+      <p id="nombre-entrees">${esc(nombreEntrees(t.entries.length))}</p>
+      <p>Il ne va pas dans les Archives : il disparaît, avec ses Transferts (prélèvement, Recharges puisées dans le Budget courant).</p>
+      <p class="hint" id="budget-avant-apres">Budget courant : ${money(avant, LOCAL)} → <strong>${money(apres, LOCAL)}</strong></p>
+      <p class="avertissement">Cette suppression est définitive.</p>
+      ${htmlSauverAvant("Facultatif : une Sauvegarde des données actuelles, ce voyage compris.")}
+      <div class="actions">
+        <button type="button" id="annuler">Annuler</button>
+        <button class="primary danger-plein" type="submit" id="confirmer-suppression">Supprimer</button>
+      </div>
+    </form>`;
+  const form = dialog.querySelector<HTMLFormElement>("#form-supprimer")!;
+  const confirmer = dialog.querySelector<HTMLButtonElement>("#confirmer-suppression")!;
+  dialog.querySelector("#annuler")!.addEventListener("click", () => dialog.close());
+  brancherSauverAvant(dialog, confirmer, ctx.sauvegarder, ctx.sauvegardeEnCours);
+  form.addEventListener("submit", (ev) => {
+    ev.preventDefault();
+    tenter(ctx, surLeVoyage(t, supprimerVoyage), ctx.supprimer);
   });
   dialog.showModal();
 }

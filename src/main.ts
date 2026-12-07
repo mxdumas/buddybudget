@@ -8,6 +8,7 @@ import { fichierDeSauvegarde } from "./sauvegarde";
 import { type Issue } from "./partage";
 import { lignesDuResume, preparerRestauration, type Preparation } from "./restauration";
 import { sauvegarder } from "./sauvegarder";
+import { brancherSauverAvant, htmlSauverAvant } from "./sauver-avant";
 import {
   aChangeAilleurs,
   charger,
@@ -24,6 +25,7 @@ import {
 } from "./storage";
 import { etatVide, VERSION_COURANTE, type EtatV2 } from "./format";
 import { aDesDonnees, type Transfert } from "./courant";
+import { type Operation } from "./operations";
 import { renderArchives } from "./ecran-archives";
 import { renderBudget } from "./ecran-budget";
 import { renderVoyage } from "./ecran-voyage";
@@ -79,20 +81,32 @@ function ecrireEtat(origine: "parent" | "automatique"): boolean {
   }
 }
 
-/** Le nouvel état rendu par une opération pure (`operations.ts`) : il remplace l'ancien, puis s'écrit. */
-function appliquerOperation(nouvel: EtatV2) {
+/**
+ * Calcule le nouvel état ; une saisie refusée lève une erreur, qui remonte à
+ * l'écran, et rien n'est écrit (le dialogue reste ouvert). Sinon, le dialogue
+ * ouvert se ferme, le nouvel état remplace l'ancien, puis s'écrit. Rend vrai
+ * si l'écriture a réussi.
+ */
+function calculerEtEcrire(operation: Operation): boolean {
+  const nouvel = operation(etat);
+  if (dialog.open) dialog.close();
   etat = nouvel;
-  persister();
+  return ecrireEtat("parent");
+}
+
+function appliquerOperation(operation: Operation) {
+  if (calculerEtEcrire(operation)) render();
 }
 
 /**
- * Fin d'un Voyage (`terminerVoyage`) : écriture, puis, seulement si elle a
- * réussi, Rappel de sauvegarde forcé et retour à l'onglet Budget.
+ * Fin d'un Voyage (`terminerVoyage`) ou suppression du Voyage actif
+ * (`supprimerVoyage`) : écriture, puis, seulement si elle a réussi, retour à
+ * l'onglet Budget. La fin force aussi le Rappel de sauvegarde ; la
+ * suppression, elle, compte comme tout changement.
  */
-function terminerLeVoyage(nouvel: EtatV2) {
-  etat = nouvel;
-  if (!ecrireEtat("parent")) return;
-  forcerRappel();
+function quitterLeVoyage(operation: Operation, rappel: boolean) {
+  if (!calculerEtEcrire(operation)) return;
+  if (rappel) forcerRappel();
   onglet = "budget";
   render();
   window.scrollTo(0, 0);
@@ -139,8 +153,11 @@ function surChangement(quoi: Changement) {
 async function refreshRate() {
   if (mode.type !== "app") return; // rien ne s'écrit hors de l'app normale
   try {
-    // Garde contre une Restauration pendant l'attente : `perime` ne touche à rien.
-    if ((await rafraichirTaux(() => etat.trip)) !== "ok") return;
+    // Appliqué au dernier état : ce que le parent a enregistré pendant l'attente
+    // reste. Garde contre une Restauration pendant l'attente : `perime` ne touche à rien.
+    const nouvel = await rafraichirTaux(() => etat);
+    if (typeof nouvel === "string" || mode.type !== "app") return;
+    etat = nouvel;
     online = true;
     persister("automatique");
   } catch {
@@ -206,7 +223,10 @@ function renderOnglets() {
       online,
       appliquer: appliquerOperation,
       redessiner: render,
-      terminer: terminerLeVoyage,
+      terminer: (operation) => quitterLeVoyage(operation, true),
+      supprimer: (operation) => quitterLeVoyage(operation, false),
+      sauvegarder: sauvegarderDansUnDialogue,
+      sauvegardeEnCours: () => sauvegardeEnCours,
     });
 }
 
@@ -301,6 +321,9 @@ async function faireSauvegarde(): Promise<{ issue: Issue; texte: string | null }
     sauvegardeEnCours = false;
   }
 }
+
+/** « Sauvegarder d'abord », dans une confirmation : l'issue seulement. */
+const sauvegarderDansUnDialogue = async (): Promise<Issue | undefined> => (await faireSauvegarde())?.issue;
 
 async function surSauvegarder() {
   const promesse = faireSauvegarde();
@@ -451,14 +474,7 @@ function ouvrirConfirmation(preparation: Extract<Preparation, { ok: true }>, dep
         <ul>${contenu.map((l) => `<li>${esc(l)}</li>`).join("")}</ul>
       </div>
       ${avertissements.map((a) => `<p class="avertissement">${esc(a)}</p>`).join("")}
-      ${
-        depuisErreur
-          ? ""
-          : `<div class="stack serre">
-              <button id="sauver-avant">Sauvegarder d'abord</button>
-              <span class="hint" id="etat-sauver">Facultatif : une Sauvegarde des données actuelles.</span>
-            </div>`
-      }
+      ${depuisErreur ? "" : htmlSauverAvant("Facultatif : une Sauvegarde des données actuelles.")}
       <div class="actions">
         <button id="annuler">Annuler</button>
         <button class="primary danger-plein" id="confirmer">Restaurer</button>
@@ -467,24 +483,7 @@ function ouvrirConfirmation(preparation: Extract<Preparation, { ok: true }>, dep
 
   const confirmer = dialog.querySelector<HTMLButtonElement>("#confirmer")!;
   dialog.querySelector("#annuler")!.addEventListener("click", () => dialog.close());
-  dialog.querySelector("#sauver-avant")?.addEventListener("click", async (e) => {
-    const bouton = e.currentTarget as HTMLButtonElement;
-    const etatSauver = dialog.querySelector("#etat-sauver")!;
-    const promesse = faireSauvegarde();
-    bouton.disabled = confirmer.disabled = sauvegardeEnCours;
-    let issue: Issue | undefined;
-    try {
-      issue = (await promesse)?.issue;
-    } finally {
-      bouton.disabled = confirmer.disabled = false;
-    }
-    if (issue === "partage" || issue === "telecharge") {
-      bouton.disabled = true;
-      etatSauver.textContent = "Sauvegarde faite.";
-    } else if (issue === "annule") {
-      etatSauver.textContent = "Sauvegarde annulée : rien n'a été envoyé.";
-    }
-  });
+  brancherSauverAvant(dialog, confirmer, sauvegarderDansUnDialogue, () => sauvegardeEnCours);
   confirmer.addEventListener("click", () => {
     try {
       restaurer(nouveau);
