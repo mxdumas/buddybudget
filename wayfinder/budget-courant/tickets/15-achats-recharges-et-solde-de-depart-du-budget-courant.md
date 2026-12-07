@@ -1,7 +1,7 @@
 ---
 title: "Achats, Recharges et Solde de départ du Budget courant"
 labels: [enhancement]
-status: open
+status: closed
 assignee: claude:orchestrateur
 claimed-at: 2026-12-07T14:43:23Z
 blocked-by: [BUD.14]
