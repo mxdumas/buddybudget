@@ -17,7 +17,7 @@ Comment s'organisent les données dans le localStorage, et comment versionne-t-o
 
 ## Context
 
-Contraintes déjà décidées. Migration automatique au premier lancement, sans jamais effacer l'ancienne clé `buddybudget.trip` (BUD.03). On garde le localStorage (BUD.06). Une Sauvegarde contient toute l'app, versionnée, et une Restauration accepte toute version passée et passe par la même migration (BUD.06). Le modèle et les flux sont décrits dans BUD.01, BUD.02 et BUD.04. Dépend de BUD.07 : une suppression ou une correction d'archive change ce qu'il faut stocker.
+Contraintes déjà décidées. Migration automatique au premier lancement, sans jamais effacer l'ancienne clé `buddybudget.trip` (BUD.03). On garde le localStorage (BUD.06). Une Sauvegarde contient toute l'app, versionnée, et une Restauration accepte toute version passée et passe par la même migration (BUD.06). Le modèle et les flux sont décrits dans BUD.01, BUD.02 et BUD.04. Un Voyage archivé ne change plus après la fin ; seul un Voyage actif peut être supprimé, avec ses Transferts (BUD.07).
 
 ## Answer
 
