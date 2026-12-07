@@ -16,12 +16,21 @@ Sort sur le format v1, dans la version Sauvegarde.
 
 ## Acceptance criteria
 
-- [ ] Un module pur `sauvegarde` construit l'enveloppe `{ app: "buddybudget", savedAt, data }`, `data` étant l'état stocké tel quel (l'ancien Voyage ou `null`).
-- [ ] Sauvegarder ouvre la feuille de partage Android avec le fichier `buddybudget-AAAA-MM-JJ.json` ; sans partage de fichiers, ou s'il échoue, le fichier se télécharge.
-- [ ] Une Sauvegarde réussie (partage ou téléchargement) enregistre sa date dans `buddybudget.device`, hors des données ; l'écran ⚙ l'affiche.
-- [ ] À chaque lancement, `navigator.storage.persist()` est appelé tant que `persisted()` est faux, sans invite ; l'écran ⚙ affiche l'état en une ligne.
-- [ ] Tests Vitest : l'enveloppe relue par `lire` redonne les mêmes données (Voyage et `null`).
+- [x] Un module pur `sauvegarde` construit l'enveloppe `{ app: "buddybudget", savedAt, data }`, `data` étant l'état stocké tel quel (l'ancien Voyage ou `null`).
+- [x] Sauvegarder ouvre la feuille de partage Android avec le fichier `buddybudget-AAAA-MM-JJ.json` ; sans partage de fichiers, ou s'il échoue, le fichier se télécharge.
+- [x] Une Sauvegarde réussie (partage ou téléchargement) enregistre sa date dans `buddybudget.device`, hors des données ; l'écran ⚙ l'affiche.
+- [x] À chaque lancement, `navigator.storage.persist()` est appelé tant que `persisted()` est faux, sans invite ; l'écran ⚙ affiche l'état en une ligne.
+- [x] Tests Vitest : l'enveloppe relue par `lire` redonne les mêmes données (Voyage et `null`).
 
 ## Answer
+
+Fait sur le format v1 : icône ⚙ en haut de l'écran de démarrage et de l'écran du Voyage, écran Sauvegarde (Sauvegarder, date de la dernière Sauvegarde, état du stockage persistant), `persist()` à chaque lancement.
+
+- `src/sauvegarde.ts` (pur) : `envelopper`, `serialiser`, `nomDeFichier` (date locale), et déjà `lireSauvegarde` (refuse un fichier étranger, puis passe `data` à `lire`), prête pour la Restauration (BUD.12).
+- `data` est relue brute dans `buddybudget.trip` (`donneesStockees` dans `storage.ts`, refusée tant que le verrou de lecture n'est pas levé), donc vraiment « telle quelle ».
+- `src/partage.ts` : `canShare({files})` puis `share` ; AbortError = annulé (rien ne compte, pas de téléchargement) ; tout autre échec ou absence → téléchargement `<a download>` + Blob.
+- `src/appareil.ts` : `buddybudget.device`, objet JSON sans version, fusionné à chaque écriture (champs inconnus gardés), illisible = vide. BUD.13 y ajoutera « changé depuis » et la fermeture du Rappel.
+- `src/persistance.ts` : `persist()` seulement si `persisted()` est faux, même sur l'écran d'erreur ; API absente tolérée (« inconnu sur ce navigateur »).
+- L'écran d'erreur de lecture n'a pas de ⚙.
 
 ## Comments
