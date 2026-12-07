@@ -2,20 +2,20 @@
 //
 // Un Voyage archivé est définitif : rien ici ne le modifie.
 
-import { balanceVoyage, budgetInitial, toLocal } from "./budget";
+import { auCentimeSur } from "./argent";
+import { balanceVoyage, budgetInitial, enCAD } from "./budget";
 import type { SortBalance, VoyageArchive } from "./format";
-import { auCentime } from "./operations";
 
 export interface BilanArchive {
   /** Prélèvement + apport, CAD. */
   budgetInitial: number;
-  /** Σ Recharges, CAD, au Taux propre de chaque Recharge (les deux sources). */
+  /** Σ Recharges, CAD, au Taux propre de chaque Recharge (les deux sources ; celles du Budget courant au montant de leur Transfert). */
   recharges: number;
   /** Σ Achats, CAD, au Taux propre de chaque Achat. */
   achats: number;
   /**
    * Budget initial + Σ Recharges − Σ Achats, arrondie au centime comme à la
-   * fin du Voyage (`auCentime`, jamais −0) : égale à `transferred` pour
+   * fin du Voyage (`auCentime`, jamais −0 ; non finie, rendue telle quelle) : égale à `transferred` pour
    * `revenue` et `deficit-reporte`.
    */
   balanceFinale: number;
@@ -29,15 +29,15 @@ export function bilanArchive(a: VoyageArchive): BilanArchive {
   let recharges = 0;
   let achats = 0;
   for (const e of a.entries) {
-    if (e.kind === "topup") recharges += toLocal(e);
-    else achats += toLocal(e);
+    if (e.kind === "topup") recharges += enCAD(e);
+    else achats += enCAD(e);
   }
   return {
     budgetInitial: budgetInitial(a),
     recharges,
     achats,
     // Le même calcul que `terminerVoyage` (`balanceDeFin`), pour retomber sur `transferred`.
-    balanceFinale: auCentime(balanceVoyage(a)),
+    balanceFinale: auCentimeSur(balanceVoyage(a)),
     outcome: a.outcome,
     transferred: a.transferred,
     nombreEntrees: a.entries.length,

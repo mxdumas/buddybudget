@@ -9,6 +9,7 @@
 // le renommer. BUD.19 : la source d'une Recharge de Voyage (Extérieur ou
 // Budget courant).
 
+import { auCentime } from "./argent";
 import { balanceVoyage } from "./budget";
 import {
   DEVISES_ETRANGERES,
@@ -22,6 +23,9 @@ import {
   type VoyageArchive,
 } from "./format";
 import { estJour } from "./jour";
+
+/** Ré-export : l'arrondi vit dans `argent.ts`. */
+export { auCentime } from "./argent";
 
 /** Ce qui se modifie dans un Achat ou une Recharge du Budget courant. */
 export type SaisieBudget = Pick<EntreeBudget, "amount" | "note" | "date">;
@@ -274,25 +278,6 @@ export function supprimerEntreeVoyage(etat: EtatV2, id: string): EtatV2 {
 }
 
 // ---------- Terminer le Voyage actif ----------
-
-/** Même arrondi que `money` (Intl, deux décimales), sans symbole ni séparateur de milliers. */
-const DEUX_DECIMALES = new Intl.NumberFormat("en-US", {
-  minimumFractionDigits: 2,
-  maximumFractionDigits: 2,
-  useGrouping: false,
-});
-
-/**
- * Arrondi au centime, exactement comme l'affiche `money` : c'est Intl qui
- * arrondit, ici comme à l'affichage (demi loin de zéro, sur l'écriture décimale
- * la plus courte du nombre : 1.005 → 1.01, là où `toFixed` donnerait 1.00).
- * Jamais −0.
- */
-export function auCentime(n: number): number {
-  if (!Number.isFinite(n)) throw new Error("Montant invalide.");
-  const r = Number(DEUX_DECIMALES.format(Math.abs(n)));
-  return r === 0 ? 0 : Math.sign(n) * r;
-}
 
 /** Sort d'une Balance négative : le parent doit choisir. */
 export type SortDeficit = "deficit-reporte" | "deficit-laisse";

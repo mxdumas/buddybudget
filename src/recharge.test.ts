@@ -2,7 +2,9 @@
 // Transfert « Recharge du voyage ».
 
 import { describe, expect, it } from "vitest";
-import { balanceVoyage } from "./budget";
+import { bilanArchive } from "./archives";
+import { auCentimeSur } from "./argent";
+import { balanceVoyage, enCAD, summarize } from "./budget";
 import { balanceApresRecharge, balanceBudget, balanceHorsRecharge, lignesBudget, transferts } from "./courant";
 import { etatVide, lire, type EtatV2 } from "./format";
 import {
@@ -234,8 +236,9 @@ describe("de bout en bout : prélèvement, Recharge du Budget en devise étrang�
     e = ajouterEntreeVoyage(e, { id: "p3", kind: "purchase", amount: 10, currency: "USD", note: "", date: "2027-03-07T17:00:00.000Z" });
     expect(balanceBudget(e)).toBeCloseTo(1000 - 300 - 20 - 69.44, 10);
 
-    // La Recharge puisée dans le Budget compte dans la Balance du Voyage :
-    // 350 + 50/0,72 + 30 − 120/0,72 − 45,5 − 10/0,7 = 222,992… → 222,99 $.
+    // La Recharge puisée dans le Budget compte dans la Balance du Voyage pour
+    // ce qui a quitté le Budget (69,44 $) :
+    // 350 + 69,44 + 30 − 120/0,72 − 45,5 − 10/0,7 = 222,987… → 222,99 $.
     expect(balanceDeFin(e)).toBe(222.99);
     const fin = terminerVoyage(e, { maintenant: new Date("2027-03-10T20:00:00Z") });
 
@@ -257,5 +260,94 @@ describe("de bout en bout : prélèvement, Recharge du Budget en devise étrang�
     expect(recharges(fin)).toMatchObject([{ archive: true, montant: -69.44, entreeId: "r1" }]);
     const relu = lire(JSON.parse(JSON.stringify(fin)));
     expect(relu.ok && balanceBudget(relu.etat)).toBe(finale);
+  });
+});
+
+describe("conservation exacte : le Voyage compte ce qui a quitté le Budget courant", () => {
+  it("6 Recharges de 100 EUR au Taux 0,7 puisées dans le Budget, fin : Budget courant exactement 1000,00 $", () => {
+    let e: EtatV2 = {
+      ...etatVide(),
+      budget: { startBalance: 1000, entries: [] },
+      trip: { ...base().trip!, foreign: "EUR", rate: { value: 0.7, fetchedAt: "2026-01-01T00:00:00Z", manual: false }, withdrawal: 0, contribution: 0, entries: [] },
+    };
+    for (let i = 0; i < 6; i++)
+      e = ajouterEntreeVoyage(e, { id: `r${i}`, kind: "topup", amount: 100, currency: "EUR", note: "", date: JOUR, source: "budget" });
+    // 100 / 0,7 = 142,857… → 142,86 $ chacune.
+    expect(recharges(e).map((t) => t.montant)).toEqual(Array(6).fill(-142.86));
+    expect(balanceVoyage(e.trip!)).toBeCloseTo(857.16, 10);
+    const fin = terminerVoyage(e, { maintenant: new Date("2027-03-10T20:00:00Z") });
+    expect(fin.archived[0].transferred).toBe(857.16);
+    expect(Math.abs(balanceBudget(fin) - 1000)).toBeLessThan(1e-9);
+    expect(auCentimeSur(balanceBudget(fin))).toBe(1000);
+  });
+
+  it("seules les Recharges du Budget courant sont arrondies ; les extérieures et les Achats ne le sont pas", () => {
+    const r = { amount: 100, currency: "EUR" as const, rate: 0.7 };
+    expect(enCAD({ ...r, kind: "topup", source: "budget" })).toBe(142.86);
+    expect(enCAD({ ...r, kind: "topup", source: "exterieur" })).toBe(100 / 0.7);
+    expect(enCAD({ ...r, kind: "purchase" })).toBe(100 / 0.7);
+  });
+
+  it("Budget/jour prévu et bilan d'archive comptent la même Σ Recharges", () => {
+    const e = ajouterEntreeVoyage(base(), { ...rechargeUSD, amount: 10 }); // 13,89 $
+    const s = summarize(e.trip!, "2027-02-01");
+    expect(s.plannedPerDayLocal).toBeCloseTo((100 + 13.89) / 10, 10);
+    const fin = terminerVoyage(e, { maintenant: new Date("2027-03-10T20:00:00Z") });
+    const bilan = bilanArchive(fin.archived[0]);
+    expect(bilan.recharges).toBe(13.89);
+    expect(bilan.balanceFinale).toBe(fin.archived[0].transferred);
+    expect(auCentimeSur(bilan.budgetInitial + bilan.recharges - bilan.achats)).toBe(bilan.balanceFinale);
+  });
+});
+
+describe("lectures dérivées : jamais d'erreur, même sur une donnée abîmée", () => {
+  /** Une Recharge du Budget courant à Taux 0, que `lire` accepte. */
+  const abime = () => {
+    const brut = JSON.parse(JSON.stringify(ajouterEntreeVoyage(base(), rechargeUSD)));
+    brut.trip.entries[1].rate = 0;
+    const relu = lire(brut);
+    if (!relu.ok) throw new Error("lire refuse la donnée");
+    return relu.etat;
+  };
+
+  it("Taux 0 : transferts, balanceBudget, balanceVoyage, lignesBudget ne lèvent pas", () => {
+    const e = abime();
+    expect(() => transferts(e)).not.toThrow();
+    expect(recharges(e)[0].montant).toBe(Number.NEGATIVE_INFINITY);
+    expect(balanceBudget(e)).toBe(Number.NEGATIVE_INFINITY);
+    expect(balanceVoyage(e.trip!)).toBe(Number.POSITIVE_INFINITY);
+    expect(() => lignesBudget(e)).not.toThrow();
+    expect(() => balanceHorsRecharge(e, "r")).not.toThrow();
+  });
+
+  it("Taux 0 dans un Voyage archivé : bilanArchive ne lève pas", () => {
+    const e = abime();
+    const archive = { ...e.trip!, archivedAt: "2027-03-10T20:00:00.000Z", outcome: "revenue" as const, transferred: 0 };
+    expect(() => bilanArchive(archive)).not.toThrow();
+    expect(() => balanceBudget({ ...e, trip: null, archived: [archive] })).not.toThrow();
+  });
+
+  it("balanceApresRecharge rend NaN sans lever : pas de Voyage actif, devise hors du Voyage, débordement, Taux 0", () => {
+    expect(balanceApresRecharge(etatVide(), { amount: 10, currency: "CAD" })).toBeNaN();
+    expect(balanceApresRecharge(base(), { amount: 10, currency: "EUR" })).toBeNaN();
+    expect(balanceApresRecharge(base(), { amount: Number.MAX_VALUE, currency: "USD" })).toBeNaN();
+    expect(balanceApresRecharge(abime(), { amount: 10, currency: "USD", entreeId: "r" })).toBeNaN();
+    expect(balanceApresRecharge(abime(), { amount: 10, currency: "CAD" })).toBeNaN();
+  });
+});
+
+describe("immutabilité (structuredClone)", () => {
+  it("ajout et modification avec source ne touchent pas l'état reçu", () => {
+    const e0 = base();
+    const avant0 = structuredClone(e0);
+    const e1 = ajouterEntreeVoyage(e0, rechargeUSD);
+    expect(e0).toEqual(avant0);
+    const avant1 = structuredClone(e1);
+    modifierEntreeVoyage(e1, "r", { amount: 72, currency: "CAD", note: "x", date: "2027-03-05T17:00:00.000Z", source: "exterieur" });
+    expect(e1).toEqual(avant1);
+    const e2 = modifierEntreeVoyage(e1, "r", { amount: 72, currency: "USD", note: "", date: JOUR, source: "exterieur" });
+    const avant2 = structuredClone(e2);
+    modifierEntreeVoyage(e2, "r", { amount: 1, currency: "USD", note: "", date: JOUR, source: "budget" });
+    expect(e2).toEqual(avant2);
   });
 });

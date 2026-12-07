@@ -165,6 +165,7 @@ Tant que le parent n'a pas mis à jour, rien n'est écrit : l'app reste sur cet 
 ## Calculs
 
 - Montant d'une entrée de Voyage en CAD : converti avec le Taux de l'entrée.
+- Une Recharge puisée dans le Budget courant compte, dans le Voyage comme dans son Transfert, pour son montant en CAD arrondi au centime : le Voyage reçoit exactement ce qui a quitté le Budget courant, et l'argent qui fait l'aller-retour se conserve au centime près. Les Recharges extérieures et les Achats ne sont pas arrondis.
 - Balance du Budget courant = Solde de départ + Σ Recharges − Σ Achats + Σ Transferts, où un Prélèvement et une Recharge du voyage sont négatifs, un Retour de la Balance positif et un Déficit reporté négatif.
 - Balance d'un Voyage (CAD) = Budget initial + Σ Recharges − Σ Achats. Sa Balance étrangère = Balance CAD × Taux courant.
 - Nombre de jours = (retour − départ) + 1.

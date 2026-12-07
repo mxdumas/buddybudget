@@ -9,6 +9,7 @@
 // dialogue fait `preventDefault()`, ne se ferme qu'en cas de succès et dit
 // pourquoi une saisie est refusée.
 
+import { auCentimeSur } from "./argent";
 import { fmtDate, LIBELLES_ENTREE, money, parseAmount, todayYmd } from "./affichage";
 import { budgetInitial, summarize, toLocal } from "./budget";
 import {
@@ -32,7 +33,6 @@ import { esc } from "./html";
 import { dateSaisie, jourDuChamp } from "./jour";
 import {
   ajouterEntreeVoyage,
-  auCentime,
   balanceDeFin,
   creerVoyage,
   modifierEntreeVoyage,
@@ -77,12 +77,23 @@ interface Brouillon {
 }
 let brouillon: Brouillon | null = null;
 
+/**
+ * Le dernier état dessiné. Un dialogue d'entrée ouvert peut survivre à un
+ * rendu (Taux récupéré en fond, écrit pendant la saisie) : il lit l'état ici,
+ * jamais celui de son ouverture, pour son aperçu comme pour l'opération.
+ */
+let etatRendu: EtatV2 | null = null;
+/** Recalcule l'aperçu du dialogue ouvert après un rendu (`null` : rien à recalculer). */
+let rafraichirDialogue: (() => void) | null = null;
+
 export function renderVoyage(ctx: ContexteVoyage): void {
+  etatRendu = ctx.etat;
   const t = ctx.etat.trip;
   if (t) brouillon = null;
   if (t) renderActif(ctx, t);
   else if (creationOuverte) renderCreation(ctx);
   else renderVide(ctx);
+  if (ctx.dialog.open) rafraichirDialogue?.();
 }
 
 // ---------- sans Voyage actif ----------
@@ -135,7 +146,7 @@ function brancherFinancement(etat: EtatV2, form: HTMLFormElement): void {
     total.innerHTML = ok ? money(prelevement + apport, LOCAL) : "—";
     const apres = balanceApresPrelevement(etat, prelevement);
     // Prélever plus que la Balance est permis : on annonce la Balance qui en résultera, sans bloquer.
-    const excessif = Number.isFinite(prelevement) && prelevement > 0 && auCentime(apres) < 0;
+    const excessif = Number.isFinite(prelevement) && prelevement > 0 && auCentimeSur(apres) < 0;
     avert.hidden = !excessif;
     avert.innerHTML = excessif
       ? `Ce prélèvement dépasse la Balance du Budget courant, qui passera à ${money(apres, LOCAL)}.`
@@ -271,7 +282,7 @@ function renderActif(ctx: ContexteVoyage, t: Voyage) {
   // Rouge si l'un des deux montants affichés (devise étrangère ou CAD) est
   // négatif après l'arrondi d'affichage au centime : −0,004 $ s'affiche 0,00 $
   // et n'est pas rouge, mais un montant qui montre un signe moins l'est toujours.
-  const neg = auCentime(s.balanceLocal) < 0 || auCentime(s.balanceForeign) < 0;
+  const neg = auCentimeSur(s.balanceLocal) < 0 || auCentimeSur(s.balanceForeign) < 0;
 
   let perDay = "";
   if (s.phase === "after") {
@@ -442,11 +453,12 @@ function openEntry(ctx: ContexteVoyage, t: Voyage, kind: EntreeVoyage["kind"], e
       </div>
     </form>`;
   const form = dialog.querySelector<HTMLFormElement>("#form-entree")!;
-  if (kind === "topup") brancherSource(ctx.etat, form, existing);
+  const etatActuel = () => etatRendu ?? ctx.etat;
+  if (kind === "topup") brancherSource(etatActuel, dialog, form, existing);
   dialog.querySelector("#cancel")!.addEventListener("click", () => dialog.close());
   dialog.querySelector("#del")?.addEventListener("click", () => {
     if (!existing || !confirm(`Supprimer ${libelle.demonstratif} ?`)) return;
-    tenter(ctx, () => supprimerEntreeVoyage(ctx.etat, existing.id));
+    tenter(ctx, () => supprimerEntreeVoyage(etatActuel(), existing.id));
   });
   form.addEventListener("submit", (ev) => {
     ev.preventDefault();
@@ -469,8 +481,8 @@ function openEntry(ctx: ContexteVoyage, t: Voyage, kind: EntreeVoyage["kind"], e
         ...(kind === "topup" ? { source: lireSource(form) } : {}),
       };
       return existing
-        ? modifierEntreeVoyage(ctx.etat, existing.id, saisie)
-        : ajouterEntreeVoyage(ctx.etat, { id: crypto.randomUUID(), kind, ...saisie });
+        ? modifierEntreeVoyage(etatActuel(), existing.id, saisie)
+        : ajouterEntreeVoyage(etatActuel(), { id: crypto.randomUUID(), kind, ...saisie });
     });
   });
   dialog.showModal();
@@ -508,11 +520,22 @@ const lireSource = (form: HTMLFormElement): SourceRecharge =>
  * Avec « Budget courant » : la Balance qui en résultera, convertie au Taux de
  * la Recharge (courant pour une nouvelle, figé pour une modifiée). Négative,
  * elle s'annonce en avertissement, sans bloquer, comme pour le prélèvement.
+ * Recalculée à chaque saisie et à chaque rendu tant que le dialogue est
+ * ouvert : un Taux récupéré entre-temps est pris en compte.
  */
-function brancherSource(etat: EtatV2, form: HTMLFormElement, existing?: EntreeVoyage): void {
+function brancherSource(
+  etatActuel: () => EtatV2,
+  dialog: HTMLDialogElement,
+  form: HTMLFormElement,
+  existing?: EntreeVoyage,
+): void {
   const apres = form.querySelector<HTMLElement>("#apres-recharge")!;
+  const courant = form.querySelector<HTMLElement>("#balance-courant")!;
   const maj = () => {
+    if (!form.isConnected) return;
+    const etat = etatActuel();
     const f = new FormData(form);
+    courant.innerHTML = `Balance du Budget courant : ${money(balanceHorsRecharge(etat, existing?.id), LOCAL)}`;
     const b = balanceApresRecharge(etat, {
       amount: parseAmount(f.get("amount")),
       currency: String(f.get("currency")) as Currency,
@@ -520,11 +543,13 @@ function brancherSource(etat: EtatV2, form: HTMLFormElement, existing?: EntreeVo
     });
     const visible = lireSource(form) === "budget" && Number.isFinite(b);
     apres.hidden = !visible;
-    apres.className = visible && auCentime(b) < 0 ? "avertissement" : "hint";
+    apres.className = visible && auCentimeSur(b) < 0 ? "avertissement" : "hint";
     apres.innerHTML = visible ? `Le Budget courant passera à ${money(b, LOCAL)}.` : "";
   };
   form.addEventListener("input", maj);
   form.addEventListener("change", maj);
+  rafraichirDialogue = maj;
+  dialog.addEventListener("close", () => rafraichirDialogue === maj && (rafraichirDialogue = null), { once: true });
   maj();
 }
 
