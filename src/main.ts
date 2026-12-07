@@ -1,7 +1,7 @@
 import "./style.css";
 import { esc } from "./html";
 import { rafraichirTaux } from "./rates";
-import { fermerRappel, lireAppareil, noterSauvegarde } from "./appareil";
+import { fermerRappel, forcerRappel, lireAppareil, noterSauvegarde } from "./appareil";
 import { afficherRappel } from "./rappel";
 import { assurerStockagePersistant, etatStockagePersistant, type EtatPersistance } from "./persistance";
 import { fichierDeSauvegarde } from "./sauvegarde";
@@ -58,21 +58,42 @@ let texteSauvegardeDuParcours: string | null | undefined;
 
 /** `automatique` : écriture faite par l'app seule (Taux récupéré en fond), qui ne compte pas comme un changement. */
 function persister(origine: "parent" | "automatique" = "parent") {
+  if (ecrireEtat(origine)) render();
+}
+
+/** Écrit `etat` ; en cas d'échec, relit le stockage (et redessine) et rend faux. */
+function ecrireEtat(origine: "parent" | "automatique"): boolean {
   try {
     enregistrer(etat, origine);
+    return true;
   } catch (e) {
     // Jamais écraser : on relit ce qui est stocké, et la modification refusée est oubliée.
-    if (e instanceof ConflitEcriture) return recharger(MESSAGE_CONFLIT);
-    if (origine === "parent") alert("L'enregistrement a échoué : la dernière modification n'est pas gardée.");
-    return recharger();
+    if (e instanceof ConflitEcriture) recharger(MESSAGE_CONFLIT);
+    else {
+      if (origine === "parent") alert("L'enregistrement a échoué : la dernière modification n'est pas gardée.");
+      recharger();
+    }
+    return false;
   }
-  render();
 }
 
 /** Le nouvel état rendu par une opération pure (`operations.ts`) : il remplace l'ancien, puis s'écrit. */
 function appliquerOperation(nouvel: EtatV2) {
   etat = nouvel;
   persister();
+}
+
+/**
+ * Fin d'un Voyage (`terminerVoyage`) : écriture, puis, seulement si elle a
+ * réussi, Rappel de sauvegarde forcé et retour à l'onglet Budget.
+ */
+function terminerLeVoyage(nouvel: EtatV2) {
+  etat = nouvel;
+  if (!ecrireEtat("parent")) return;
+  forcerRappel();
+  onglet = "budget";
+  render();
+  window.scrollTo(0, 0);
 }
 
 function appliquer(c: Chargement) {
@@ -171,7 +192,17 @@ function renderOnglets() {
       ouvrirVoyage,
     });
   else if (onglet === "archives") zone.innerHTML = htmlArchives();
-  else renderVoyage({ zone, dialog, etat, online, persister: () => persister(), appliquer: appliquerOperation, redessiner: render });
+  else
+    renderVoyage({
+      zone,
+      dialog,
+      etat,
+      online,
+      persister: () => persister(),
+      appliquer: appliquerOperation,
+      redessiner: render,
+      terminer: terminerLeVoyage,
+    });
 }
 
 /**

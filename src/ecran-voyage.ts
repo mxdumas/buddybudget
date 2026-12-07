@@ -1,15 +1,23 @@
 // Onglet Voyage : l'écran du Voyage actif (nom modifiable), ou l'état vide et
 // la création d'un Voyage. La création reste minimale (nom, dates, devise
-// étrangère, apport) : le prélèvement sur le Budget courant arrive avec BUD.18,
-// « Terminer le voyage » avec BUD.16.
+// étrangère, apport) : le prélèvement sur le Budget courant arrive avec BUD.18.
+// « Terminer le voyage » (BUD.16) archive le Voyage et renvoie sa Balance.
 
 import { fmtDate, LIBELLES_ENTREE, money, parseAmount, todayYmd } from "./affichage";
 import { budgetInitial, summarize, toLocal } from "./budget";
+import { balanceBudget } from "./courant";
 import { htmlBalanceBudget } from "./ecran-budget";
 import { DEVISES_ETRANGERES, LOCAL, type Currency, type EntreeVoyage, type EtatV2, type Voyage } from "./format";
 import { esc } from "./html";
 import { dateSaisie, jourDuChamp } from "./jour";
-import { ajouterEntreeVoyage, modifierEntreeVoyage, supprimerEntreeVoyage } from "./operations";
+import {
+  ajouterEntreeVoyage,
+  balanceDeFin,
+  modifierEntreeVoyage,
+  supprimerEntreeVoyage,
+  terminerVoyage,
+  type SortDeficit,
+} from "./operations";
 import { fetchRate } from "./rates";
 
 export interface ContexteVoyage {
@@ -24,6 +32,8 @@ export interface ContexteVoyage {
   appliquer: (nouvel: EtatV2) => void;
   /** Redessine sans écrire. */
   redessiner: () => void;
+  /** Écrit l'état du Voyage terminé, force le Rappel et revient à l'onglet Budget. */
+  terminer: (nouvel: EtatV2) => void;
 }
 
 /** Le formulaire de création est ouvert (état d'écran, jamais stocké). */
@@ -145,7 +155,7 @@ function renderActif(ctx: ContexteVoyage, t: Voyage) {
 
   let perDay = "";
   if (s.phase === "after") {
-    perDay = `<p class="label">Voyage terminé. ${neg ? "Dépassement" : "Reste"} : ${money(Math.abs(s.balanceLocal), LOCAL)}</p>`;
+    perDay = `<p class="label">Retour passé. ${neg ? "Dépassement" : "Reste"} : ${money(Math.abs(s.balanceLocal), LOCAL)}</p>`;
   } else {
     const remaining = s.remainingPerDayLocal ?? 0;
     perDay = `
@@ -215,13 +225,15 @@ function renderActif(ctx: ContexteVoyage, t: Voyage) {
         <span class="hint">${t.rate.manual ? "Saisi à la main" : "Récupéré"} le ${fmtDate(t.rate.fetchedAt, true)}${ctx.online ? "" : " · hors-ligne"}</span>
       </div>
       <button id="edit-rate">Modifier</button>
-    </section>`;
+    </section>
+    <button id="terminer">Terminer le voyage</button>`;
 
   const z = ctx.zone;
   z.querySelector("#renommer")!.addEventListener("click", () => openRename(ctx, t));
   z.querySelector("#add-purchase")!.addEventListener("click", () => openEntry(ctx, t, "purchase"));
   z.querySelector("#add-topup")!.addEventListener("click", () => openEntry(ctx, t, "topup"));
   z.querySelector("#edit-rate")!.addEventListener("click", () => openRate(ctx, t));
+  z.querySelector("#terminer")!.addEventListener("click", () => ouvrirTerminer(ctx, t));
   z.querySelectorAll<HTMLElement>(".entry").forEach((li) =>
     li.addEventListener("click", () => {
       const e = t.entries.find((x) => x.id === li.dataset.id);
@@ -352,6 +364,75 @@ function openRate(ctx: ContexteVoyage, t: Voyage) {
     if (!(value > 0)) return;
     t.rate = { value, fetchedAt: new Date().toISOString(), manual: true };
     ctx.persister();
+  });
+  dialog.showModal();
+}
+
+// ---------- Terminer le voyage ----------
+
+/** « avant → après » de la Balance du Budget courant, telle que la fin la laisserait. */
+function avantApres(ctx: ContexteVoyage, sort?: SortDeficit): string {
+  const avant = balanceBudget(ctx.etat);
+  const apres = balanceBudget(terminerVoyage(ctx.etat, { maintenant: new Date(), sort }));
+  return `${money(avant, LOCAL)} → <strong>${money(apres, LOCAL)}</strong>`;
+}
+
+/**
+ * La Balance du Voyage en CAD, au Taux de chaque entrée, arrondie au centime :
+ * le montant même du Transfert. Positive ou nulle, elle revient au Budget
+ * courant ; négative, le parent choisit (aucun choix par défaut).
+ */
+function ouvrirTerminer(ctx: ContexteVoyage, t: Voyage) {
+  const { dialog } = ctx;
+  const balance = balanceDeFin(ctx.etat);
+  const deficit = balance < 0;
+  const budgetAvant = money(balanceBudget(ctx.etat), LOCAL);
+  dialog.innerHTML = `
+    <form class="stack" id="form-terminer">
+      <h2>Terminer « ${esc(t.name)} » ?</h2>
+      <div class="balance ${deficit ? "neg" : ""}">
+        <span class="label">Balance du voyage</span>
+        <div class="big" id="balance-fin">${money(balance, LOCAL)}</div>
+        <span class="hint">En ${esc(LOCAL)}, au taux de chaque entrée.</span>
+      </div>
+      ${
+        deficit
+          ? `<fieldset class="choix stack serre">
+              <legend>Que faire du déficit ?</legend>
+              <label class="option"><input type="radio" name="sort" value="deficit-reporte" required />
+                <span><strong>Reporter le déficit sur le Budget courant</strong>
+                <span class="hint">Budget courant : ${avantApres(ctx, "deficit-reporte")}</span></span>
+              </label>
+              <label class="option"><input type="radio" name="sort" value="deficit-laisse" />
+                <span><strong>Le laisser au voyage</strong>
+                <span class="hint">Le Budget courant ne bouge pas : ${budgetAvant}</span></span>
+              </label>
+            </fieldset>`
+          : `<p>Elle revient au Budget courant.</p>
+            <p class="hint">Budget courant : ${avantApres(ctx)}</p>`
+      }
+      <p class="hint">Le voyage sera archivé, en lecture seule : il ne pourra plus être modifié ni rouvert.</p>
+      <div class="actions">
+        <button type="button" id="annuler">Annuler</button>
+        <button class="primary" type="submit" id="confirmer-fin" ${deficit ? "disabled" : ""}>Terminer</button>
+      </div>
+    </form>`;
+  const form = dialog.querySelector<HTMLFormElement>("#form-terminer")!;
+  const confirmer = dialog.querySelector<HTMLButtonElement>("#confirmer-fin")!;
+  const sortChoisi = () => (new FormData(form).get("sort") ?? undefined) as SortDeficit | undefined;
+  dialog.querySelector("#annuler")!.addEventListener("click", () => dialog.close());
+  form.addEventListener("change", () => (confirmer.disabled = deficit && !sortChoisi()));
+  form.addEventListener("submit", (ev) => {
+    ev.preventDefault();
+    let nouvel: EtatV2;
+    try {
+      nouvel = terminerVoyage(ctx.etat, { maintenant: new Date(), sort: deficit ? sortChoisi() : undefined });
+    } catch (e) {
+      alert(e instanceof Error ? e.message : "Impossible de terminer le voyage.");
+      return;
+    }
+    dialog.close();
+    ctx.terminer(nouvel);
   });
   dialog.showModal();
 }
