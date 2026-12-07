@@ -2,7 +2,8 @@
 title: Lecture sûre des données au lancement
 labels: [enhancement]
 status: open
-assignee:
+assignee: claude:orchestrateur
+claimed-at: 2026-12-07T13:08:35Z
 blocked-by: []
 from: BUD.09
 ---
