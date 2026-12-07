@@ -2,7 +2,7 @@
 title: Budget courant et archivage des Voyages
 key: BUD
 labels: [wayfinder:map]
-status: open
+status: closed
 ---
 
 # Budget courant et archivage des Voyages
