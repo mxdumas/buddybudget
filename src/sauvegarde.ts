@@ -1,5 +1,6 @@
 // La Sauvegarde : une enveloppe fixe autour de l'état stocké (ADR 0001).
 // Module pur : il ne touche ni au localStorage, ni au DOM, ni à l'horloge.
+// Une Sauvegarde se reconnaît à son contenu, jamais à l'extension du fichier.
 //
 // L'enveloppe ne change jamais quand le format des données change : la version
 // se lit dans `data`, par le même `lire` qu'au lancement.
@@ -30,12 +31,22 @@ export function serialiser(sauvegarde: Sauvegarde): string {
   return JSON.stringify(sauvegarde, null, 2);
 }
 
-/** `buddybudget-AAAA-MM-JJ.json`, à la date locale. */
+/**
+ * `buddybudget-AAAA-MM-JJ.txt`, à la date locale. En .txt et non .json : Chrome
+ * Android refuse de partager un .json. Le contenu, lui, reste le JSON de l'enveloppe.
+ */
 export function nomDeFichier(maintenant: Date): string {
   const a = maintenant.getFullYear();
   const m = String(maintenant.getMonth() + 1).padStart(2, "0");
   const j = String(maintenant.getDate()).padStart(2, "0");
-  return `${APP}-${a}-${m}-${j}.json`;
+  return `${APP}-${a}-${m}-${j}.txt`;
+}
+
+/** Le fichier de Sauvegarde, prêt pour le partage ou le téléchargement. */
+export function fichierDeSauvegarde(data: unknown, maintenant: Date): File {
+  return new File([serialiser(envelopper(data, maintenant))], nomDeFichier(maintenant), {
+    type: "text/plain",
+  });
 }
 
 /**

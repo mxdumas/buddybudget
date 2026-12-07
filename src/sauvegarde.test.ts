@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { lire } from "./format";
-import { envelopper, lireSauvegarde, nomDeFichier, serialiser } from "./sauvegarde";
+import { envelopper, fichierDeSauvegarde, lireSauvegarde, nomDeFichier, serialiser } from "./sauvegarde";
 
 const voyage = {
   start: "2026-11-20",
@@ -45,11 +45,32 @@ describe("envelopper", () => {
 
 describe("nomDeFichier", () => {
   it("porte la date locale du jour", () => {
-    expect(nomDeFichier(new Date(2026, 11, 7, 9, 0))).toBe("buddybudget-2026-12-07.json");
+    expect(nomDeFichier(new Date(2026, 11, 7, 9, 0))).toBe("buddybudget-2026-12-07.txt");
   });
 
   it("complète mois et jour à deux chiffres, et reste en date locale tard le soir", () => {
-    expect(nomDeFichier(new Date(2027, 0, 5, 23, 59))).toBe("buddybudget-2027-01-05.json");
+    expect(nomDeFichier(new Date(2027, 0, 5, 23, 59))).toBe("buddybudget-2027-01-05.txt");
+  });
+});
+
+describe("fichierDeSauvegarde", () => {
+  // Chrome Android refuse de partager un .json : la Sauvegarde est un .txt en text/plain,
+  // dont le contenu reste le JSON de l'enveloppe.
+  it("produit un .txt en text/plain qui contient l'enveloppe", async () => {
+    const fichier = fichierDeSauvegarde(copie(voyage), maintenant);
+    expect(fichier.name).toMatch(/^buddybudget-\d{4}-\d{2}-\d{2}\.txt$/);
+    expect(fichier.type).toBe("text/plain");
+    expect(JSON.parse(await fichier.text())).toEqual(envelopper(voyage, maintenant));
+  });
+
+  it("se relit par lireSauvegarde", async () => {
+    const fichier = fichierDeSauvegarde(null, maintenant);
+    expect(lireSauvegarde(await fichier.text())).toEqual({
+      ok: true,
+      savedAt: "2026-12-07T15:04:05.678Z",
+      version: 1,
+      etat: null,
+    });
   });
 });
 

@@ -2,9 +2,9 @@ import "./style.css";
 import { CURRENCIES, summarize, toLocal, type Currency, type Entry, type Trip } from "./budget";
 import { fetchRate } from "./rates";
 import { lireAppareil, noterSauvegarde } from "./appareil";
-import { partagerOuTelecharger } from "./partage";
 import { assurerStockagePersistant, etatStockagePersistant, type EtatPersistance } from "./persistance";
-import { envelopper, nomDeFichier, serialiser } from "./sauvegarde";
+import { fichierDeSauvegarde } from "./sauvegarde";
+import { sauvegarder } from "./sauvegarder";
 import { donneesStockees, loadTrip, saveTrip, type ErreurChargement } from "./storage";
 
 const app = document.querySelector<HTMLElement>("#app")!;
@@ -332,12 +332,8 @@ function openRate(t: Trip) {
 
 // ---------- écran Sauvegarde (⚙) ----------
 
-const LIBELLES_PERSISTANCE: Record<string, string> = {
-  true: "accordé",
-  false: "non accordé",
-  undefined: "inconnu sur ce navigateur",
-};
-const lignePersistance = (etat: EtatPersistance) => `Stockage persistant : ${LIBELLES_PERSISTANCE[String(etat)]}`;
+const lignePersistance = (etat: EtatPersistance) =>
+  `Stockage persistant : ${etat === undefined ? "inconnu sur ce navigateur" : etat ? "accordé" : "non accordé"}`;
 
 function renderSauvegarde() {
   const { derniereSauvegarde } = lireAppareil();
@@ -360,21 +356,21 @@ function renderSauvegarde() {
     ecran = "voyage";
     render();
   });
-  app.querySelector("#sauvegarder")!.addEventListener("click", sauvegarder);
-  etatStockagePersistant().then((etat) => {
+  app.querySelector("#sauvegarder")!.addEventListener("click", surSauvegarder);
+  // Attendre la demande du lancement, pour ne pas afficher un état qu'elle va changer.
+  demandePersistance.then(etatStockagePersistant).then((etat) => {
     const ligne = app.querySelector("#persistance");
     if (ligne) ligne.textContent = lignePersistance(etat);
   });
 }
 
-async function sauvegarder() {
+async function surSauvegarder() {
   if (sauvegardeEnCours) return;
   // Tout se prépare sans attendre : le partage exige le geste du parent encore frais.
   const maintenant = new Date();
   let fichier: File;
   try {
-    const texte = serialiser(envelopper(donneesStockees(), maintenant));
-    fichier = new File([texte], nomDeFichier(maintenant), { type: "application/json" });
+    fichier = fichierDeSauvegarde(donneesStockees(), maintenant);
   } catch {
     alert("Impossible de lire les données à sauvegarder.");
     return;
@@ -382,8 +378,7 @@ async function sauvegarder() {
   sauvegardeEnCours = true;
   app.querySelector<HTMLButtonElement>("#sauvegarder")!.disabled = true;
   try {
-    // Partagée ou téléchargée, la Sauvegarde compte ; annulée, non.
-    if ((await partagerOuTelecharger(fichier)) !== "annule") noterSauvegarde(maintenant);
+    await sauvegarder(fichier, maintenant, noterSauvegarde);
   } finally {
     sauvegardeEnCours = false;
     render();
@@ -425,7 +420,7 @@ function render() {
 }
 
 // Sans invite, à chaque lancement, même sur l'écran d'erreur : protège ce qui est stocké.
-assurerStockagePersistant();
+const demandePersistance = assurerStockagePersistant();
 
 if (lecture.ok) {
   render();

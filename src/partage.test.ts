@@ -1,9 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { partagerOuTelecharger } from "./partage";
 
-const fichier = new File(['{"app":"buddybudget"}'], "buddybudget-2026-12-07.json", {
-  type: "application/json",
-});
+const fichier = new File(['{"app":"buddybudget"}'], "buddybudget-2026-12-07.txt", { type: "text/plain" });
 
 const navigateur = (nav: Record<string, unknown>) => vi.stubGlobal("navigator", nav);
 

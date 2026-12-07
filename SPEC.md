@@ -101,7 +101,7 @@ Un dialogue montre la Balance du Voyage en CAD, calculée avec le Taux propre à
 
 ## Sauvegarde (écran ⚙)
 
-- **Sauvegarder** : produit un fichier JSON qui contient toute l'app (Budget courant, Voyage actif, Voyages archivés), nommé `buddybudget-AAAA-MM-JJ.json`. Le bouton ouvre la feuille de partage Android (Web Share avec fichier), pour l'envoyer vers Drive, le courriel, etc. Si le partage de fichiers manque ou échoue, le fichier se télécharge. La Sauvegarde compte dès que le partage ou le téléchargement réussit.
+- **Sauvegarder** : produit un fichier JSON qui contient toute l'app (Budget courant, Voyage actif, Voyages archivés), nommé `buddybudget-AAAA-MM-JJ.txt` (type `text/plain`) : Chrome Android ne partage pas de fichier .json, alors l'extension est .txt, mais le contenu reste le JSON de l'enveloppe. La Restauration reconnaît une Sauvegarde par son contenu, jamais par son extension, et accepte un .txt comme un .json. Le bouton ouvre la feuille de partage Android (Web Share avec fichier), pour l'envoyer vers Drive, le courriel, etc. Si le partage de fichiers manque ou échoue, le fichier se télécharge. La Sauvegarde compte dès que le partage ou le téléchargement réussit.
 - **Restaurer** : on choisit un fichier. L'app affiche d'abord la date du fichier et un résumé (Balance du Budget courant, Voyage actif, nombre de Voyages archivés). La confirmation propose « Sauvegarder d'abord » (facultatif). La Restauration remplace toutes les données, sans jamais fusionner.
   - Un fichier invalide ou étranger est refusé sans rien toucher.
   - Un fichier fait par une version plus récente de l'app est refusé sans rien toucher : « Mettez l'app à jour ».
