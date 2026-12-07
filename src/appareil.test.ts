@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { lireAppareil, noterSauvegarde } from "./appareil";
+import { aChangeDepuisSauvegarde, lireAppareil, noterChangement, noterSauvegarde } from "./appareil";
 
 const faux = (valeur: string | null) => {
   const donnees = new Map<string, string>();
@@ -66,5 +66,45 @@ describe("buddybudget.device", () => {
     });
     expect(lireAppareil()).toEqual({});
     expect(() => noterSauvegarde(new Date())).not.toThrow();
+  });
+});
+
+describe("marqueur « changé depuis »", () => {
+  it("note la date du dernier changement, sans toucher aux autres champs", () => {
+    faux(JSON.stringify({ derniereSauvegarde: "2026-12-01T00:00:00.000Z" }));
+    noterChangement(new Date("2026-12-07T15:04:05.678Z"));
+    expect(lireAppareil()).toEqual({
+      derniereSauvegarde: "2026-12-01T00:00:00.000Z",
+      dernierChangement: "2026-12-07T15:04:05.678Z",
+    });
+  });
+
+  it("ignore une date de changement invalide", () => {
+    faux(JSON.stringify({ dernierChangement: "hier" }));
+    expect(lireAppareil()).toEqual({});
+  });
+
+  it.each([
+    ["aucun changement noté", {}, false],
+    ["un changement sans Sauvegarde", { dernierChangement: "2026-12-07T10:00:00.000Z" }, true],
+    [
+      "un changement après la Sauvegarde",
+      { derniereSauvegarde: "2026-12-07T09:00:00.000Z", dernierChangement: "2026-12-07T10:00:00.000Z" },
+      true,
+    ],
+    [
+      "une Sauvegarde après le changement",
+      { derniereSauvegarde: "2026-12-07T11:00:00.000Z", dernierChangement: "2026-12-07T10:00:00.000Z" },
+      false,
+    ],
+  ])("aChangeDepuisSauvegarde : %s", (_, appareil, attendu) => {
+    expect(aChangeDepuisSauvegarde(appareil)).toBe(attendu);
+  });
+
+  it("une Restauration faite après « Sauvegarder d'abord » compte comme un changement", () => {
+    faux(null);
+    noterSauvegarde(new Date("2026-12-07T10:00:00.000Z"));
+    noterChangement(new Date("2026-12-07T10:00:30.000Z"));
+    expect(aChangeDepuisSauvegarde(lireAppareil())).toBe(true);
   });
 });

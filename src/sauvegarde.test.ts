@@ -104,6 +104,7 @@ describe("lireSauvegarde", () => {
     ["un état brut sans enveloppe", JSON.stringify(voyage)],
     ["une enveloppe sans data", JSON.stringify({ app: "buddybudget", savedAt: "2026-12-07T00:00:00Z" })],
     ["une enveloppe sans date", JSON.stringify({ app: "buddybudget", data: null })],
+    ["une enveloppe à la date illisible", JSON.stringify({ app: "buddybudget", savedAt: "hier", data: null })],
     ["un tableau", "[]"],
     ["null", "null"],
   ])("refuse comme étranger %s", (_, texte) => {

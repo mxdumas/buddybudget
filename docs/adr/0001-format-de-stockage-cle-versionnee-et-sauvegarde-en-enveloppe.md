@@ -15,7 +15,7 @@ L'app range ses données dans le localStorage d'un seul téléphone, et ces donn
 - **On ne perd jamais l'état précédent.** `buddybudget.trip` n'est jamais effacée. Avant toute migration future qui réécrit `buddybudget.data`, l'ancienne valeur est copiée sous `buddybudget.data.v<N>`. Une seule copie est gardée : la plus récente.
 - **La Sauvegarde est une enveloppe fixe** `{ app: "buddybudget", savedAt: <ISO>, data: <état stocké tel quel> }`. La version se lit dans `data`, comme au lancement ; pour la v1, `data` est l'ancien Voyage, ou `null`. `app` sert à refuser un fichier étranger. L'enveloppe ne change pas quand le format des données change.
 - **Les données propres à l'appareil vivent à part**, dans `buddybudget.device` : date de la dernière Sauvegarde, marqueur « changé depuis », fermeture du Rappel de sauvegarde. Cette clé n'entre pas dans la Sauvegarde et n'est pas versionnée. Une Restauration compte comme un changement.
-- **Ne jamais écrire par-dessus ce qu'on ne sait pas lire.** Si les données sont illisibles ou d'une version inconnue, l'app n'écrit rien : elle affiche une erreur et propose la Restauration. Une Sauvegarde d'une version plus récente que l'app est refusée sans rien toucher (« Mettez l'app à jour »).
+- **Ne jamais écrire par-dessus ce qu'on ne sait pas lire.** Si les données sont illisibles ou d'une version inconnue, l'app n'écrit rien : elle affiche une erreur et propose la Restauration. Une Sauvegarde d'une version plus récente que l'app est refusée sans rien toucher (« Mettez l'app à jour »). Une Restauration depuis l'écran d'erreur copie d'abord la valeur illisible telle quelle sous `buddybudget.trip.illisible` (seule la plus récente est gardée), avant de la remplacer.
 
 ## Options écartées
 

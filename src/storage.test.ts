@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { deverrouillerEcriture, donneesStockees, loadTrip, saveTrip } from "./storage";
+import { donneesStockees, loadTrip, restaurer, saveTrip } from "./storage";
 
 const faux = (getItem: () => string | null) => {
   const stockage = { getItem: vi.fn(getItem), setItem: vi.fn(), removeItem: vi.fn() };
@@ -38,15 +38,6 @@ describe("verrou d'écriture", () => {
     expect(stockage.setItem).not.toHaveBeenCalled();
     expect(stockage.removeItem).not.toHaveBeenCalled();
   });
-
-  it("se lève à la demande, pour la Restauration", () => {
-    faux(() => "{ pas du json");
-    loadTrip();
-    const stockage = faux(() => null);
-    deverrouillerEcriture();
-    saveTrip(null);
-    expect(stockage.removeItem).toHaveBeenCalled();
-  });
 });
 
 describe("donneesStockees (pour la Sauvegarde)", () => {
@@ -76,5 +67,71 @@ describe("donneesStockees (pour la Sauvegarde)", () => {
     faux(() => "{ pas du json");
     loadTrip();
     expect(() => donneesStockees()).toThrow();
+  });
+});
+
+describe("restaurer", () => {
+  const voyage = {
+    start: "2026-11-20",
+    end: "2026-12-14",
+    initialBudget: 600,
+    local: "CAD" as const,
+    foreign: "USD" as const,
+    rate: { value: 0.71, fetchedAt: "2026-12-06T15:42:10.123Z", manual: false },
+    entries: [],
+  };
+
+  /** Un faux stockage qui garde vraiment ses valeurs. */
+  const memoire = (initial: Record<string, string>) => {
+    const donnees = new Map(Object.entries(initial));
+    const stockage = {
+      getItem: vi.fn((k: string) => donnees.get(k) ?? null),
+      setItem: vi.fn((k: string, v: string) => void donnees.set(k, v)),
+      removeItem: vi.fn((k: string) => void donnees.delete(k)),
+    };
+    vi.stubGlobal("localStorage", stockage);
+    return donnees;
+  };
+
+  it("remplace le Voyage stocké par celui de la Sauvegarde", () => {
+    const donnees = memoire({ "buddybudget.trip": JSON.stringify({ ...voyage, initialBudget: 1 }) });
+    loadTrip();
+    restaurer(voyage);
+    expect(JSON.parse(donnees.get("buddybudget.trip")!)).toEqual(voyage);
+    expect(loadTrip()).toEqual({ ok: true, version: 1, etat: voyage });
+  });
+
+  it("écrit « aucun Voyage » quand la Sauvegarde n'en a pas", () => {
+    const donnees = memoire({ "buddybudget.trip": JSON.stringify(voyage) });
+    loadTrip();
+    restaurer(null);
+    expect(donnees.has("buddybudget.trip")).toBe(false);
+    expect(loadTrip()).toEqual({ ok: true, version: 1, etat: null });
+  });
+
+  it("depuis des données illisibles : lève le verrou, et en garde une copie avant de les remplacer", () => {
+    const donnees = memoire({ "buddybudget.trip": "{ pas du json" });
+    expect(loadTrip().ok).toBe(false);
+    restaurer(voyage);
+    expect(donnees.get("buddybudget.trip.illisible")).toBe("{ pas du json");
+    expect(loadTrip()).toEqual({ ok: true, version: 1, etat: voyage });
+    expect(() => saveTrip(voyage)).not.toThrow();
+  });
+
+  it("ne fait pas de copie quand les données étaient lisibles", () => {
+    const donnees = memoire({ "buddybudget.trip": JSON.stringify(voyage) });
+    loadTrip();
+    restaurer(null);
+    expect(donnees.has("buddybudget.trip.illisible")).toBe(false);
+  });
+
+  it("si l'écriture échoue, le verrou reste en place", () => {
+    memoire({ "buddybudget.trip": "{ pas du json" });
+    loadTrip();
+    vi.mocked(localStorage.setItem).mockImplementation((k: string) => {
+      if (k === "buddybudget.trip") throw new Error("QuotaExceededError");
+    });
+    expect(() => restaurer(voyage)).toThrow();
+    expect(() => saveTrip(voyage)).toThrow(/refusée/);
   });
 });

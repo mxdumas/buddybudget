@@ -133,6 +133,7 @@ Le détail et les options écartées sont dans l'[ADR 0001](docs/adr/0001-format
 - La Sauvegarde est une enveloppe fixe `{ app: "buddybudget", savedAt: <ISO>, data: <état stocké tel quel> }`. Pour la v1, `data` est l'ancien Voyage, ou `null`.
 - Les données propres à l'appareil (date de la dernière Sauvegarde, marqueur « changé depuis », fermeture du Rappel) vivent dans `buddybudget.device`, hors Sauvegarde et sans version.
 - **Ne jamais écrire par-dessus ce qu'on ne sait pas lire** : si les données sont illisibles ou d'une version inconnue au lancement, l'app n'écrit rien, affiche une erreur et propose la Restauration.
+- Une Restauration depuis cet écran d'erreur copie d'abord la valeur illisible telle quelle sous `buddybudget.trip.illisible` ; seule la plus récente est gardée.
 
 ### Parcours de migration
 
