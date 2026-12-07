@@ -2,7 +2,8 @@
 title: Sauvegarder toutes les données
 labels: [enhancement]
 status: open
-assignee:
+assignee: claude:orchestrateur
+claimed-at: 2026-12-07T13:18:26Z
 blocked-by: [BUD.10]
 from: BUD.09
 ---
