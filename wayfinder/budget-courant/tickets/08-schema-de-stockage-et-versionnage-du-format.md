@@ -2,7 +2,8 @@
 title: Schéma de stockage et versionnage du format
 labels: [wayfinder:grilling]
 status: open
-assignee:
+assignee: claude:wayfinder
+claimed-at: 2026-12-07T13:00:18Z
 blocked-by: [BUD.07]
 ---
 
