@@ -1,12 +1,14 @@
 import "./style.css";
 import { CURRENCIES, summarize, toLocal, type Currency, type Entry, type Trip } from "./budget";
+import type { ErreurLecture } from "./format";
 import { fetchRate } from "./rates";
 import { loadTrip, saveTrip } from "./storage";
 
 const app = document.querySelector<HTMLElement>("#app")!;
 const dialog = document.querySelector<HTMLDialogElement>("#dialog")!;
 
-let trip = loadTrip();
+const lecture = loadTrip();
+let trip: Trip | null = lecture.ok ? lecture.etat : null;
 let online = navigator.onLine;
 
 // ---------- utilitaires ----------
@@ -308,6 +310,26 @@ function openRate(t: Trip) {
   dialog.showModal();
 }
 
+// ---------- écran d'erreur de lecture ----------
+
+const MESSAGES_ERREUR: Record<ErreurLecture["type"], string> = {
+  illisible: "Les données enregistrées sur ce téléphone sont illisibles.",
+  "version-inconnue": "Les données enregistrées sur ce téléphone sont dans un format inconnu.",
+  "version-trop-recente":
+    "Les données enregistrées sur ce téléphone viennent d'une version plus récente de l'app. Mettez l'app à jour.",
+};
+
+function renderErreur(erreur: ErreurLecture) {
+  app.innerHTML = `
+    <header class="top"><h1>BuddyBudget</h1></header>
+    <section class="card stack erreur">
+      <h2>Lecture impossible</h2>
+      <p>${MESSAGES_ERREUR[erreur.type]}</p>
+      <p>L'app n'y a pas touché : elles sont toujours là, telles quelles. N'effacez pas les données de l'app et ne la désinstallez pas.</p>
+      <div id="restaurer"><!-- BUD.12 : bouton Restaurer --></div>
+    </section>`;
+}
+
 // ---------- démarrage ----------
 
 function render() {
@@ -315,15 +337,20 @@ function render() {
   else renderSetup();
 }
 
-render();
-refreshRate();
-window.addEventListener("online", refreshRate);
-document.addEventListener("visibilitychange", () => {
-  if (document.visibilityState === "visible") {
-    render();
-    refreshRate();
-  }
-});
+if (lecture.ok) {
+  render();
+  refreshRate();
+  window.addEventListener("online", refreshRate);
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "visible") {
+      render();
+      refreshRate();
+    }
+  });
+} else {
+  // Rien d'autre ne démarre : aucune écriture possible sur des données qu'on ne sait pas lire.
+  renderErreur(lecture.erreur);
+}
 
 if ("serviceWorker" in navigator && import.meta.env.PROD) {
   navigator.serviceWorker.register("./sw.js");
