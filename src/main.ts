@@ -17,6 +17,7 @@ import {
   enregistrer,
   mettreAJour,
   restaurer,
+  type Changement,
   type Chargement,
   type ErreurChargement,
 } from "./storage";
@@ -42,6 +43,7 @@ let mode: Mode = { type: "app" };
 /** Un message court, affiché au prochain rendu puis oublié. */
 let avis: string | null = null;
 const MESSAGE_CONFLIT = "Les données ont changé dans un autre onglet : rechargées.";
+const MESSAGE_V1 = "Les données ont changé depuis la Sauvegarde : refaites-la avant de mettre à jour.";
 
 type Onglet = "budget" | "voyage" | "archives";
 let onglet: Onglet = "budget";
@@ -85,7 +87,21 @@ function recharger(message?: string) {
 
 /** Au retour sur l'onglet ou à l'événement `storage` : relire si un autre onglet a écrit. */
 function verifierAilleurs() {
-  if (aChangeAilleurs()) recharger(MESSAGE_CONFLIT);
+  const quoi = aChangeAilleurs();
+  if (quoi) surChangement(quoi);
+}
+
+/**
+ * `v1` : pendant le parcours, l'ancienne app a écrit dans `buddybudget.trip`.
+ * La Sauvegarde déjà faite ne contient pas ce changement : retour au début du
+ * parcours, avec une nouvelle Sauvegarde exigée.
+ */
+function surChangement(quoi: Changement) {
+  if (quoi === "v1") {
+    sauvegardeDuParcours = false;
+    return recharger(MESSAGE_V1);
+  }
+  recharger(MESSAGE_CONFLIT);
 }
 
 // ---------- taux ----------
@@ -284,7 +300,8 @@ function renderParcours(version: number) {
       mettreAJour(etat);
     } catch (e) {
       // Un autre onglet a déjà mis à jour : on passe à ses données, sans les écraser.
-      if (e instanceof ConflitEcriture) return recharger(MESSAGE_CONFLIT);
+      // Ou l'ancienne app a changé la v1 : il faut refaire la Sauvegarde.
+      if (e instanceof ConflitEcriture) return surChangement(e.cle);
       alert("La mise à jour a échoué : rien n'a été changé.");
       return;
     }
@@ -526,11 +543,12 @@ refreshRate();
 window.addEventListener("online", refreshRate);
 // Un autre onglet a écrit : relire plutôt que d'écraser plus tard.
 window.addEventListener("storage", (e) => {
-  if (e.key === null || e.key === "buddybudget.data") verifierAilleurs();
+  if (e.key === null || e.key === "buddybudget.data" || e.key === "buddybudget.trip") verifierAilleurs();
 });
 document.addEventListener("visibilitychange", () => {
   if (document.visibilityState !== "visible") return;
-  if (aChangeAilleurs()) recharger(MESSAGE_CONFLIT);
+  const quoi = aChangeAilleurs();
+  if (quoi) surChangement(quoi);
   else render();
   refreshRate();
 });

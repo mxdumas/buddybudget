@@ -290,12 +290,12 @@ describe("concurrence entre onglets", () => {
     // …pendant que l'onglet A met à jour puis ajoute un Achat.
     const deA = JSON.stringify({ ...etatV2(), version: 2 });
     donnees.set(DATA, deA);
-    expect(aChangeAilleurs()).toBe(true);
+    expect(aChangeAilleurs()).toBe("donnees");
     expect(() => mettreAJour(b.etat)).toThrow(ConflitEcriture);
     expect(donnees.get(DATA)).toBe(deA);
     // B relit : il passe aux données déjà migrées, sans parcours.
     expect(charger()).toEqual({ ok: true, version: 2, etat: etatV2(), parcours: false });
-    expect(aChangeAilleurs()).toBe(false);
+    expect(aChangeAilleurs()).toBeNull();
   });
 
   it("refuse d'écrire si la valeur stockée a changé depuis la lecture", () => {
@@ -326,7 +326,7 @@ describe("concurrence entre onglets", () => {
     charger();
     enregistrer(etatV2(2));
     enregistrer(etatV2(3), "automatique");
-    expect(aChangeAilleurs()).toBe(false);
+    expect(aChangeAilleurs()).toBeNull();
     expect(() => enregistrer(etatV2(4))).not.toThrow();
   });
 
@@ -335,7 +335,7 @@ describe("concurrence entre onglets", () => {
     const c = charger();
     if (!c.ok) throw new Error();
     mettreAJour(c.etat);
-    expect(aChangeAilleurs()).toBe(false);
+    expect(aChangeAilleurs()).toBeNull();
     expect(() => enregistrer(c.etat)).not.toThrow();
   });
 
@@ -345,7 +345,7 @@ describe("concurrence entre onglets", () => {
     donnees.set(DATA, JSON.stringify(etatV2(2)));
     restaurer(etatV2(5));
     expect(JSON.parse(donnees.get(DATA)!)).toEqual(etatV2(5));
-    expect(aChangeAilleurs()).toBe(false);
+    expect(aChangeAilleurs()).toBeNull();
     expect(() => enregistrer(etatV2(6))).not.toThrow();
   });
 
@@ -353,6 +353,61 @@ describe("concurrence entre onglets", () => {
     const donnees = memoire({ [DATA]: "{ abîmé" });
     charger();
     donnees.set(DATA, JSON.stringify(etatV2()));
-    expect(aChangeAilleurs()).toBe(false);
+    expect(aChangeAilleurs()).toBeNull();
+  });
+});
+
+describe("parcours : la v1 changée par l'ancienne app dans un autre onglet", () => {
+  const avecAchat = () => ({
+    ...voyageV1,
+    entries: [...voyageV1.entries, { id: "9", kind: "purchase", amount: 9, currency: "CAD", rate: 0.71, note: "", date: "2026-12-07T10:00:00.000Z" }],
+  });
+
+  it("« Mettre à jour » est refusé (conflit v1), rien n'est écrit", () => {
+    const donnees = memoire({ [V1]: JSON.stringify(voyageV1) });
+    const c = charger();
+    if (!c.ok) throw new Error();
+    const nouveau = JSON.stringify(avecAchat());
+    donnees.set(V1, nouveau);
+    expect(aChangeAilleurs()).toBe("v1");
+    let erreur: unknown;
+    try {
+      mettreAJour(c.etat);
+    } catch (e) {
+      erreur = e;
+    }
+    expect(erreur).toBeInstanceOf(ConflitEcriture);
+    expect((erreur as ConflitEcriture).cle).toBe("v1");
+    expect(donnees.has(DATA)).toBe(false);
+    expect(donnees.get(V1)).toBe(nouveau);
+    // Relire : le parcours reprend avec la v1 à jour, Achat compris.
+    const relu = charger();
+    expect(relu.ok && relu.parcours && relu.etat.trip?.entries.length).toBe(2);
+    expect(aChangeAilleurs()).toBeNull();
+  });
+
+  it("la Sauvegarde du parcours contient la v1 lue au chargement, celle que reflète l'état migré", () => {
+    const donnees = memoire({ [V1]: JSON.stringify(voyageV1) });
+    charger();
+    donnees.set(V1, JSON.stringify(avecAchat()));
+    expect(donneesStockees()).toEqual(voyageV1);
+  });
+
+  it("une v1 inchangée n'empêche pas la mise à jour", () => {
+    memoire({ [V1]: JSON.stringify(voyageV1) });
+    const c = charger();
+    if (!c.ok) throw new Error();
+    expect(aChangeAilleurs()).toBeNull();
+    expect(() => mettreAJour(c.etat)).not.toThrow();
+  });
+
+  it("après la mise à jour, la v1 n'est plus surveillée (elle n'est plus lue)", () => {
+    const donnees = memoire({ [V1]: JSON.stringify(voyageV1) });
+    const c = charger();
+    if (!c.ok) throw new Error();
+    mettreAJour(c.etat);
+    donnees.set(V1, JSON.stringify(avecAchat()));
+    expect(aChangeAilleurs()).toBeNull();
+    expect(() => enregistrer(c.etat)).not.toThrow();
   });
 });

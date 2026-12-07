@@ -41,10 +41,19 @@ let verrou: "ferme" | "parcours" | "ouvert" = "ferme";
 let cleLue = CLE_DONNEES;
 /** Le texte de `buddybudget.data` lu ou écrit en dernier par cet onglet (`null` : clé absente). */
 let connu: string | null = null;
+/**
+ * Pendant le parcours de migration depuis la v1 : le texte de `buddybudget.trip`
+ * lu au chargement, celui que l'état migré reflète et que la Sauvegarde du
+ * parcours contient. Un onglet resté sur l'ancienne app peut encore l'écrire.
+ */
+let brutV1Lu: string | null = null;
+
+/** Quelles données ont changé ailleurs : `donnees` (`buddybudget.data`) ou `v1` (`buddybudget.trip`, pendant le parcours). */
+export type Changement = "donnees" | "v1";
 
 /** La valeur stockée a changé depuis la dernière lecture ou écriture de cet onglet : rien n'a été écrit. */
 export class ConflitEcriture extends Error {
-  constructor() {
+  constructor(readonly cle: Changement = "donnees") {
     super("Écriture refusée : les données ont changé ailleurs (autre onglet).");
     this.name = "ConflitEcriture";
   }
@@ -60,12 +69,13 @@ export function charger(): Chargement {
   verrou = "ferme";
   cleLue = CLE_DONNEES;
   connu = null;
+  brutV1Lu = null;
   let brut: string | null;
   try {
     brut = connu = localStorage.getItem(CLE_DONNEES);
     if (brut === null) {
       cleLue = CLE_V1;
-      brut = localStorage.getItem(CLE_V1);
+      brut = brutV1Lu = localStorage.getItem(CLE_V1);
     }
   } catch {
     // On ne sait pas ce que contient le stockage : surtout ne rien écrire.
@@ -90,6 +100,9 @@ export function mettreAJour(etat: EtatCourant): void {
   if (verrou !== "parcours") throw new Error("Mise à jour refusée : aucun parcours de migration en cours.");
   const texte = texteRelisible(etat);
   verifierInchange();
+  // La v1 a changé depuis le chargement (ancienne app dans un autre onglet) :
+  // l'état migré et la Sauvegarde du parcours sont périmés.
+  if (v1AChange()) throw new ConflitEcriture("v1");
   localStorage.setItem(CLE_DONNEES, texte);
   connu = texte;
   verrou = "ouvert";
@@ -124,16 +137,23 @@ export function restaurer(etat: EtatCourant): void {
 }
 
 /**
- * `buddybudget.data` a-t-elle changé depuis la dernière lecture ou écriture de
- * cet onglet ? (Pour relire au retour sur l'onglet ou à l'événement `storage`.)
+ * Les données ont-elles changé ailleurs depuis la dernière lecture ou écriture
+ * de cet onglet ? `buddybudget.data` d'abord ; pendant le parcours depuis la v1,
+ * aussi `buddybudget.trip`. (Pour relire au retour sur l'onglet ou à l'événement
+ * `storage`.) `null` : rien n'a changé.
  */
-export function aChangeAilleurs(): boolean {
-  if (verrou === "ferme") return false;
+export function aChangeAilleurs(): Changement | null {
+  if (verrou === "ferme") return null;
   try {
-    return localStorage.getItem(CLE_DONNEES) !== connu;
+    if (localStorage.getItem(CLE_DONNEES) !== connu) return "donnees";
+    return v1AChange() ? "v1" : null;
   } catch {
-    return false;
+    return null;
   }
+}
+
+function v1AChange(): boolean {
+  return verrou === "parcours" && cleLue === CLE_V1 && localStorage.getItem(CLE_V1) !== brutV1Lu;
 }
 
 /** Où la Restauration range une valeur illisible : à côté de la clé lue. */
@@ -141,12 +161,15 @@ export const cleIllisible = (): string => `${cleLue}.illisible`;
 
 /**
  * La valeur stockée telle quelle, pour la Sauvegarde : celle de
- * `buddybudget.data`, sinon celle de `buddybudget.trip` (la v1, pendant le
- * parcours de migration), sinon `null`. Refusée tant que rien n'a été lu avec succès.
+ * `buddybudget.data`, sinon, pendant le parcours depuis la v1, le texte de
+ * `buddybudget.trip` lu au chargement (celui que l'état migré reflète), sinon
+ * `null`. Refusée tant que rien n'a été lu avec succès.
  */
 export function donneesStockees(): unknown {
   if (verrou === "ferme") throw new Error("Sauvegarde refusée : les données stockées n'ont pas pu être lues.");
-  const brut = localStorage.getItem(CLE_DONNEES) ?? localStorage.getItem(CLE_V1);
+  const brut =
+    localStorage.getItem(CLE_DONNEES) ??
+    (verrou === "parcours" && cleLue === CLE_V1 ? brutV1Lu : localStorage.getItem(CLE_V1));
   return brut === null ? null : JSON.parse(brut);
 }
 
