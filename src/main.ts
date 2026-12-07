@@ -1,8 +1,7 @@
 import "./style.css";
 import { CURRENCIES, summarize, toLocal, type Currency, type Entry, type Trip } from "./budget";
-import type { ErreurLecture } from "./format";
 import { fetchRate } from "./rates";
-import { loadTrip, saveTrip } from "./storage";
+import { loadTrip, saveTrip, type ErreurChargement } from "./storage";
 
 const app = document.querySelector<HTMLElement>("#app")!;
 const dialog = document.querySelector<HTMLDialogElement>("#dialog")!;
@@ -312,20 +311,26 @@ function openRate(t: Trip) {
 
 // ---------- écran d'erreur de lecture ----------
 
-const MESSAGES_ERREUR: Record<ErreurLecture["type"], string> = {
+const MESSAGES_ERREUR: Record<ErreurChargement["type"], string> = {
   illisible: "Les données enregistrées sur ce téléphone sont illisibles.",
   "version-inconnue": "Les données enregistrées sur ce téléphone sont dans un format inconnu.",
   "version-trop-recente":
     "Les données enregistrées sur ce téléphone viennent d'une version plus récente de l'app. Mettez l'app à jour.",
+  "stockage-inaccessible":
+    "L'app n'a pas pu consulter le stockage de ce téléphone : impossible de savoir si des données y sont.",
 };
 
-function renderErreur(erreur: ErreurLecture) {
+function renderErreur(erreur: ErreurChargement) {
   app.innerHTML = `
     <header class="top"><h1>BuddyBudget</h1></header>
     <section class="card stack erreur">
       <h2>Lecture impossible</h2>
       <p>${MESSAGES_ERREUR[erreur.type]}</p>
-      <p>L'app n'y a pas touché : elles sont toujours là, telles quelles. N'effacez pas les données de l'app et ne la désinstallez pas.</p>
+      <p>${
+        erreur.type === "stockage-inaccessible"
+          ? "L'app n'a rien écrit. Fermez-la complètement puis rouvrez-la."
+          : "L'app n'y a pas touché : elles sont toujours là, telles quelles."
+      } N'effacez pas les données de l'app et ne la désinstallez pas.</p>
       <div id="restaurer"><!-- BUD.12 : bouton Restaurer --></div>
     </section>`;
 }

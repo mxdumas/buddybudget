@@ -50,11 +50,16 @@ describe("lire (valeur déjà parsée)", () => {
   });
 
   it("lit un Voyage v1 réel tel quel, Achat hors voyage compris", () => {
-    expect(lire(copie(voyageReel))).toEqual({ ok: true, etat: voyageReel });
+    expect(lire(copie(voyageReel))).toEqual({ ok: true, version: 1, etat: voyageReel });
+  });
+
+  it("rend la version source de la donnée lue", () => {
+    const lecture = lire(copie(voyageReel));
+    expect(lecture.ok && lecture.version).toBe(1);
   });
 
   it("lit null comme un état v1 sans Voyage", () => {
-    expect(lire(null)).toEqual({ ok: true, etat: null });
+    expect(lire(null)).toEqual({ ok: true, version: 1, etat: null });
   });
 
   it("refuse un objet sans forme de Voyage", () => {
@@ -89,7 +94,7 @@ describe("lire (valeur déjà parsée)", () => {
     ["nul", 0],
     ["négatif", -3],
     ["en texte", "2"],
-    ["absent mais null", null],
+    ["null", null],
   ])("refuse une version %s comme inconnue", (_, version) => {
     expect(lire({ ...copie(voyageReel), version })).toEqual({
       ok: false,
@@ -118,11 +123,11 @@ describe("lire (valeur déjà parsée)", () => {
 
 describe("lireTexte (valeur brute du localStorage)", () => {
   it("lit une clé absente comme un état sans Voyage", () => {
-    expect(lireTexte(null)).toEqual({ ok: true, etat: null });
+    expect(lireTexte(null)).toEqual({ ok: true, version: 1, etat: null });
   });
 
   it("lit le JSON d'un Voyage v1 réel tel quel", () => {
-    expect(lireTexte(JSON.stringify(voyageReel))).toEqual({ ok: true, etat: voyageReel });
+    expect(lireTexte(JSON.stringify(voyageReel))).toEqual({ ok: true, version: 1, etat: voyageReel });
   });
 
   it.each([

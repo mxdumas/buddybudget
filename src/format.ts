@@ -1,9 +1,14 @@
 // Lecture sûre des données stockées : le point d'entrée unique de l'ADR 0001.
 // Module pur : il ne touche ni au localStorage ni au DOM.
 //
-// Chaque version du format a un valideur ; les migrations forment une chaîne
-// vN → vN+1. Pour ajouter la v2 : écrire son valideur, la migration 1 → 2,
-// monter VERSION_COURANTE et le type EtatCourant. `lire` ne change pas.
+// `lire` détecte la version de la donnée, la valide, puis la fait passer par la
+// chaîne de migrations vN → vN+1 jusqu'à la version courante. Une migration peut
+// échouer (la v1 → v2 refusera un Voyage non CAD) : la lecture s'arrête alors au
+// premier échec. Le succès rend la version source, pour que le lanceur décide du
+// parcours (une donnée plus ancienne n'est jamais migrée en silence au lancement).
+//
+// Pour ajouter la v2 : écrire son valideur, la migration 1 → 2, monter
+// VERSION_COURANTE et le type EtatCourant. `lire` ne change pas.
 
 import { CURRENCIES, type Trip } from "./budget";
 
@@ -18,7 +23,12 @@ export type ErreurLecture =
   | { type: "version-inconnue" }
   | { type: "version-trop-recente"; version: number };
 
-export type Lecture = { ok: true; etat: EtatCourant } | { ok: false; erreur: ErreurLecture };
+export type Lecture =
+  | { ok: true; /** Version de la donnée lue, avant migration. */ version: number; etat: EtatCourant }
+  | { ok: false; erreur: ErreurLecture };
+
+/** Résultat d'une étape de migration : l'état de la version suivante, ou une erreur. */
+type Migration = (etat: unknown) => { ok: true; etat: unknown } | { ok: false; erreur: ErreurLecture };
 
 /** Valideur de chaque version connue : la donnée a-t-elle la forme de cette version ? */
 const valideurs: Record<number, (donnee: unknown) => boolean> = {
@@ -26,7 +36,7 @@ const valideurs: Record<number, (donnee: unknown) => boolean> = {
 };
 
 /** Migration de la version n vers n + 1, rangée sous n. Aucune n'est jamais retirée. */
-const migrations: Record<number, (etat: unknown) => unknown> = {};
+const migrations: Record<number, Migration> = {};
 
 /**
  * Lit une donnée déjà parsée (contenu d'une clé, ou `data` d'une Sauvegarde)
@@ -42,8 +52,12 @@ export function lire(donnee: unknown): Lecture {
   if (!valide(donnee)) return echec({ type: "illisible" });
 
   let etat = donnee;
-  for (let v = version; v < VERSION_COURANTE; v++) etat = migrations[v](etat);
-  return { ok: true, etat: etat as EtatCourant };
+  for (let v = version; v < VERSION_COURANTE; v++) {
+    const etape = migrations[v](etat);
+    if (!etape.ok) return echec(etape.erreur);
+    etat = etape.etat;
+  }
+  return { ok: true, version, etat: etat as EtatCourant };
 }
 
 /** Lit la valeur brute d'une clé du localStorage : `null` quand la clé est absente. */
@@ -62,7 +76,7 @@ export function lireTexte(texte: string | null): Lecture {
 
 /**
  * La v1 n'a pas de champ `version` (et `null` veut dire « aucun Voyage »).
- * Ailleurs, la version doit être un entier ≥ 1 ; sinon elle est inconnue (`undefined`).
+ * Ailleurs, la version doit être un entier ≥ 2 ; sinon elle est inconnue (`undefined`).
  * Un champ `version: 1` est aussi inconnu : la v1 ne le porte jamais.
  */
 function versionDe(donnee: unknown): number | undefined {
