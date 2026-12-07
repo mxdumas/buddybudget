@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { deverrouillerEcriture, loadTrip, saveTrip } from "./storage";
+import { deverrouillerEcriture, donneesStockees, loadTrip, saveTrip } from "./storage";
 
 const faux = (getItem: () => string | null) => {
   const stockage = { getItem: vi.fn(getItem), setItem: vi.fn(), removeItem: vi.fn() };
@@ -46,5 +46,35 @@ describe("verrou d'écriture", () => {
     deverrouillerEcriture();
     saveTrip(null);
     expect(stockage.removeItem).toHaveBeenCalled();
+  });
+});
+
+describe("donneesStockees (pour la Sauvegarde)", () => {
+  it("rend la valeur stockée telle quelle, champs inconnus compris", () => {
+    const brut = JSON.stringify({
+      start: "2026-11-20",
+      end: "2026-12-14",
+      initialBudget: 600,
+      local: "CAD",
+      foreign: "USD",
+      rate: { value: 0.71, fetchedAt: "2026-12-06T15:42:10.123Z", manual: false },
+      entries: [],
+      inconnu: "gardé",
+    });
+    faux(() => brut);
+    expect(loadTrip().ok).toBe(true);
+    expect(donneesStockees()).toEqual(JSON.parse(brut));
+  });
+
+  it("rend null quand aucune donnée n'est stockée", () => {
+    faux(() => null);
+    loadTrip();
+    expect(donneesStockees()).toBeNull();
+  });
+
+  it("refuse tant que les données n'ont pas été lues avec succès", () => {
+    faux(() => "{ pas du json");
+    loadTrip();
+    expect(() => donneesStockees()).toThrow();
   });
 });

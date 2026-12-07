@@ -34,6 +34,16 @@ export function deverrouillerEcriture(): void {
   lisible = true;
 }
 
+/**
+ * La valeur stockée telle quelle, pour la Sauvegarde : l'ancien Voyage ou `null`.
+ * Refusée tant que le stockage n'a pas été lu avec succès.
+ */
+export function donneesStockees(): unknown {
+  if (!lisible) throw new Error("Sauvegarde refusée : les données stockées n'ont pas pu être lues.");
+  const brut = localStorage.getItem(KEY);
+  return brut === null ? null : JSON.parse(brut);
+}
+
 export function saveTrip(trip: Trip | null): void {
   if (!lisible) throw new Error("Écriture refusée : les données stockées n'ont pas pu être lues.");
   if (trip) localStorage.setItem(KEY, JSON.stringify(trip));
