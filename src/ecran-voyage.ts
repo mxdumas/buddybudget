@@ -1,11 +1,16 @@
 // Onglet Voyage : l'écran du Voyage actif (nom modifiable), ou l'état vide et
-// la création d'un Voyage. La création reste minimale (nom, dates, devise
-// étrangère, apport) : le prélèvement sur le Budget courant arrive avec BUD.18.
-// « Terminer le voyage » (BUD.16) archive le Voyage et renvoie sa Balance.
+// la création d'un Voyage (BUD.18 : nom, dates, devise étrangère, prélèvement
+// sur le Budget courant et apport, Taux). « Budget initial : prélèvement +
+// apport » se modifie depuis l'écran du Voyage actif. « Terminer le voyage »
+// (BUD.16) archive le Voyage et renvoie sa Balance.
+//
+// Les changements passent par les opérations pures de `operations.ts` : un
+// dialogue fait `preventDefault()`, ne se ferme qu'en cas de succès et dit
+// pourquoi une saisie est refusée.
 
 import { fmtDate, LIBELLES_ENTREE, money, parseAmount, todayYmd } from "./affichage";
 import { budgetInitial, summarize, toLocal } from "./budget";
-import { balanceBudget } from "./courant";
+import { balanceApresPrelevement, balanceBudget, balanceDisponible } from "./courant";
 import { htmlBalanceBudget } from "./ecran-budget";
 import { DEVISES_ETRANGERES, LOCAL, type Currency, type EntreeVoyage, type EtatV2, type Voyage } from "./format";
 import { esc } from "./html";
@@ -14,7 +19,10 @@ import {
   ajouterEntreeVoyage,
   auCentime,
   balanceDeFin,
+  creerVoyage,
   modifierEntreeVoyage,
+  modifierFinancement,
+  renommerVoyage,
   supprimerEntreeVoyage,
   terminerVoyage,
   type SortDeficit,
@@ -63,6 +71,50 @@ function renderVide(ctx: ContexteVoyage) {
   });
 }
 
+/**
+ * Champs Prélèvement et Apport, la Balance disponible, le Budget initial
+ * calculé en direct et l'avertissement de prélèvement excessif. Partagés par
+ * la création et par « Modifier » le financement.
+ */
+function htmlFinancement(etat: EtatV2, f: { prelevement: number; apport: number }): string {
+  return `
+    <label>Prélèvement sur le Budget courant (${esc(LOCAL)})
+      <input type="number" name="withdrawal" inputmode="decimal" step="0.01" min="0" required value="${esc(f.prelevement)}" />
+      <span class="hint" id="balance-disponible">Balance disponible : ${money(balanceDisponible(etat), LOCAL)}</span>
+    </label>
+    <p class="avertissement" id="avertissement-prelevement" hidden></p>
+    <label>Apport extérieur (${esc(LOCAL)})
+      <input type="number" name="contribution" inputmode="decimal" step="0.01" min="0" required value="${esc(f.apport)}" />
+    </label>
+    <p class="budget-initial">Budget initial : <strong id="budget-initial-direct"></strong></p>`;
+}
+
+/** Lit prélèvement et apport ; un champ vide vaut 0. */
+function lireFinancement(form: HTMLFormElement): { prelevement: number; apport: number } {
+  const f = new FormData(form);
+  return { prelevement: parseAmount(f.get("withdrawal")), apport: parseAmount(f.get("contribution")) };
+}
+
+/** Met à jour le Budget initial et l'avertissement à chaque frappe. */
+function brancherFinancement(etat: EtatV2, form: HTMLFormElement): void {
+  const total = form.querySelector("#budget-initial-direct")!;
+  const avert = form.querySelector<HTMLElement>("#avertissement-prelevement")!;
+  const maj = () => {
+    const { prelevement, apport } = lireFinancement(form);
+    const ok = Number.isFinite(prelevement) && Number.isFinite(apport);
+    total.innerHTML = ok ? money(prelevement + apport, LOCAL) : "—";
+    const apres = balanceApresPrelevement(etat, prelevement);
+    // Prélever plus que la Balance est permis : on annonce la Balance qui en résultera, sans bloquer.
+    const excessif = Number.isFinite(prelevement) && prelevement > 0 && auCentime(apres) < 0;
+    avert.hidden = !excessif;
+    avert.innerHTML = excessif
+      ? `Ce prélèvement dépasse la Balance du Budget courant, qui passera à ${money(apres, LOCAL)}.`
+      : "";
+  };
+  form.addEventListener("input", maj);
+  maj();
+}
+
 function renderCreation(ctx: ContexteVoyage) {
   const today = todayYmd();
   const options = DEVISES_ETRANGERES.map((c) => `<option>${esc(c)}</option>`).join("");
@@ -75,9 +127,7 @@ function renderCreation(ctx: ContexteVoyage) {
         <label>Retour<input type="date" name="end" value="${esc(today)}" required /></label>
       </div>
       <label>Devise étrangère<select name="foreign">${options}</select></label>
-      <label>Apport extérieur (${esc(LOCAL)})
-        <input type="number" name="contribution" inputmode="decimal" step="0.01" min="0" required value="0" />
-      </label>
+      ${htmlFinancement(ctx.etat, { prelevement: 0, apport: 0 })}
       <label><span>Taux : 1 ${esc(LOCAL)} = ? <span id="rate-to">${esc(DEVISES_ETRANGERES[0])}</span></span>
         <input type="number" name="rate" inputmode="decimal" step="any" min="0" required />
       </label>
@@ -93,6 +143,7 @@ function renderCreation(ctx: ContexteVoyage) {
   const rate = form.elements.namedItem("rate") as HTMLInputElement;
   const hint = form.querySelector("#rate-hint")!;
   let fetched = false;
+  brancherFinancement(ctx.etat, form);
 
   const updateRate = async () => {
     const devise = foreign.value as Currency;
@@ -120,29 +171,24 @@ function renderCreation(ctx: ContexteVoyage) {
   form.addEventListener("submit", (e) => {
     e.preventDefault();
     const f = new FormData(form);
-    const name = String(f.get("name") ?? "").trim();
-    const start = String(f.get("start"));
-    const end = String(f.get("end"));
-    const value = parseAmount(f.get("rate"));
-    const contribution = parseAmount(f.get("contribution"));
-    if (!name) return alert("Le nom du voyage est obligatoire.");
-    if (end < start) return alert("La date de retour doit être après le départ.");
-    if (!(value > 0) || !(contribution >= 0)) return;
-    const maintenant = new Date().toISOString();
-    ctx.etat.trip = {
-      id: crypto.randomUUID(),
-      name,
-      start,
-      end,
-      foreign: foreign.value as Currency,
-      rate: { value, fetchedAt: maintenant, manual: !fetched },
-      withdrawal: 0,
-      contribution,
-      createdAt: maintenant,
-      entries: [],
-    };
+    let nouvel: EtatV2;
+    try {
+      nouvel = creerVoyage(ctx.etat, {
+        id: crypto.randomUUID(),
+        nom: String(f.get("name") ?? ""),
+        start: String(f.get("start") ?? ""),
+        end: String(f.get("end") ?? ""),
+        foreign: foreign.value as Currency,
+        ...lireFinancement(form),
+        rate: { value: parseAmount(f.get("rate")), manual: !fetched },
+        maintenant: new Date(),
+      });
+    } catch (err) {
+      alert(err instanceof Error ? err.message : "Saisie invalide.");
+      return;
+    }
     creationOuverte = false;
-    ctx.persister();
+    ctx.appliquer(nouvel);
   });
 }
 
@@ -214,9 +260,14 @@ function renderActif(ctx: ContexteVoyage, t: Voyage) {
       <div class="sub">${money(s.balanceLocal, LOCAL)}</div>
       ${perDay}
     </section>
-    <p class="hint budget-initial">Budget initial : ${money(budgetInitial(t), LOCAL)}${
-      t.withdrawal ? ` (prélèvement ${money(t.withdrawal, LOCAL)} + apport ${money(t.contribution, LOCAL)})` : ""
-    }</p>
+    <section class="card rate" id="financement">
+      <div>
+        <span class="label">Budget initial</span>
+        <strong>${money(budgetInitial(t), LOCAL)}</strong>
+        <span class="hint">Prélèvement ${money(t.withdrawal, LOCAL)} + apport ${money(t.contribution, LOCAL)}</span>
+      </div>
+      <button id="modifier-financement">Modifier</button>
+    </section>
     <div class="actions">
       <button class="primary" id="add-purchase">+ Achat</button>
       <button id="add-topup">+ Recharge</button>
@@ -237,6 +288,7 @@ function renderActif(ctx: ContexteVoyage, t: Voyage) {
   z.querySelector("#add-purchase")!.addEventListener("click", () => openEntry(ctx, t, "purchase"));
   z.querySelector("#add-topup")!.addEventListener("click", () => openEntry(ctx, t, "topup"));
   z.querySelector("#edit-rate")!.addEventListener("click", () => openRate(ctx, t));
+  z.querySelector("#modifier-financement")!.addEventListener("click", () => ouvrirFinancement(ctx, t));
   z.querySelector("#terminer")!.addEventListener("click", () => ouvrirTerminer(ctx, t));
   z.querySelectorAll<HTMLElement>(".entry").forEach((li) =>
     li.addEventListener("click", () => {
@@ -251,7 +303,7 @@ function renderActif(ctx: ContexteVoyage, t: Voyage) {
 function openRename(ctx: ContexteVoyage, t: Voyage) {
   const { dialog } = ctx;
   dialog.innerHTML = `
-    <form method="dialog" class="stack">
+    <form class="stack" id="form-nom">
       <h2>Nom du voyage</h2>
       <label>Nom<input type="text" name="name" maxlength="40" required value="${esc(t.name)}" /></label>
       <div class="actions">
@@ -259,16 +311,43 @@ function openRename(ctx: ContexteVoyage, t: Voyage) {
         <button class="primary" type="submit">Enregistrer</button>
       </div>
     </form>`;
-  const form = dialog.querySelector("form")!;
+  const form = dialog.querySelector<HTMLFormElement>("#form-nom")!;
   dialog.querySelector("#cancel")!.addEventListener("click", () => dialog.close());
-  form.addEventListener("submit", () => {
-    const name = String(new FormData(form).get("name") ?? "").trim();
-    if (!name || name === t.name) return;
-    t.name = name;
-    ctx.persister();
+  form.addEventListener("submit", (ev) => {
+    ev.preventDefault();
+    const name = String(new FormData(form).get("name") ?? "");
+    if (name.trim() === t.name) return dialog.close(); // rien à écrire
+    tenter(ctx, () => renommerVoyage(ctx.etat, name));
   });
   dialog.showModal();
   dialog.querySelector<HTMLInputElement>("input[name=name]")!.select();
+}
+
+/**
+ * « Budget initial : prélèvement + apport », Modifier. Le Transfert
+ * « Prélèvement » suit, à sa date d'origine (la création du Voyage).
+ */
+function ouvrirFinancement(ctx: ContexteVoyage, t: Voyage) {
+  const { dialog } = ctx;
+  dialog.innerHTML = `
+    <form class="stack" id="form-financement">
+      <h2>Budget initial</h2>
+      ${htmlFinancement(ctx.etat, { prelevement: t.withdrawal, apport: t.contribution })}
+      <p class="hint">Le Transfert « Prélèvement » du Budget courant suit, à sa date d'origine.</p>
+      <div class="actions">
+        <button type="button" id="cancel">Annuler</button>
+        <button class="primary" type="submit">Enregistrer</button>
+      </div>
+    </form>`;
+  const form = dialog.querySelector<HTMLFormElement>("#form-financement")!;
+  brancherFinancement(ctx.etat, form);
+  dialog.querySelector("#cancel")!.addEventListener("click", () => dialog.close());
+  form.addEventListener("submit", (ev) => {
+    ev.preventDefault();
+    tenter(ctx, () => modifierFinancement(ctx.etat, lireFinancement(form)));
+  });
+  dialog.showModal();
+  dialog.querySelector<HTMLInputElement>("input[name=withdrawal]")!.select();
 }
 
 function openEntry(ctx: ContexteVoyage, t: Voyage, kind: EntreeVoyage["kind"], existing?: EntreeVoyage) {

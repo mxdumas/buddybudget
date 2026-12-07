@@ -14,12 +14,22 @@ Créer un Voyage avec un nom, une devise étrangère et un Budget initial fait d
 
 ## Acceptance criteria
 
-- [ ] Formulaire : nom obligatoire, dates, devise étrangère (USD, EUR), prélèvement (Balance disponible affichée), apport, Budget initial calculé en direct ; plus de choix de devise locale.
-- [ ] Prélever plus que la Balance du Budget courant affiche la Balance qui en résultera, sans bloquer.
-- [ ] Un prélèvement non nul crée un Transfert « Prélèvement » daté du jour.
-- [ ] L'écran du Voyage montre « Budget initial : prélèvement + apport » avec Modifier ; changer le prélèvement met le Transfert à jour (créé, modifié ou retiré).
-- [ ] Tests Vitest : création avec et sans prélèvement, modification du prélèvement jusqu'à 0.
+- [x] Formulaire : nom obligatoire, dates, devise étrangère (USD, EUR), prélèvement (Balance disponible affichée), apport, Budget initial calculé en direct ; plus de choix de devise locale.
+- [x] Prélever plus que la Balance du Budget courant affiche la Balance qui en résultera, sans bloquer.
+- [x] Un prélèvement non nul crée un Transfert « Prélèvement » daté du jour.
+- [x] L'écran du Voyage montre « Budget initial : prélèvement + apport » avec Modifier ; changer le prélèvement met le Transfert à jour (créé, modifié ou retiré).
+- [x] Tests Vitest : création avec et sans prélèvement, modification du prélèvement jusqu'à 0.
 
 ## Answer
+
+Livré : opérations pures `creerVoyage`, `modifierFinancement` et `renommerVoyage` (operations.ts), plus `balanceDisponible` et `balanceApresPrelevement` (courant.ts) pour l'avertissement. Le formulaire de création complet remplace la création minimale de BUD.14. L'écran du Voyage actif a une carte « Budget initial : prélèvement + apport » avec Modifier.
+
+Choix notables :
+- Le Budget initial peut valoir 0 (prélèvement et apport ≥ 0 chacun, comme le dit la SPEC) : un Voyage financé ensuite par des Recharges reste possible.
+- Un retour le jour du départ est permis (Voyage d'un jour). Les dates passent par `estJour`, maintenant exporté de jour.ts.
+- Le Transfert « Prélèvement » reste dérivé de `withdrawal` à `createdAt`. Modifier le financement ne touche jamais `createdAt` : un prélèvement remis à 0 puis relevé réapparaît à sa date d'origine.
+- La « Balance disponible » (création et Modifier) est la Balance du Budget courant sans le prélèvement du Voyage actif. L'avertissement donne la Balance qui en résultera dès qu'elle passe sous 0 après arrondi, sans bloquer.
+- Le renommage passe par l'opération pure, avec un dialogue qui fait `preventDefault()` et ne se ferme qu'en cas de succès. Le dialogue du Taux garde son ancienne écriture directe : il sort du périmètre de ce Ticket.
+- Le format de stockage ne change pas.
 
 ## Comments

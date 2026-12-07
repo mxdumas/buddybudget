@@ -5,9 +5,12 @@
 //
 // BUD.15 : le Budget courant (Achats, Recharges, Solde de départ), et les
 // Achats et Recharges du Voyage actif. BUD.16 : terminer le Voyage actif.
+// BUD.18 : créer un Voyage (prélèvement et apport), modifier son financement,
+// le renommer.
 
 import { balanceVoyage } from "./budget";
 import {
+  DEVISES_ETRANGERES,
   LOCAL,
   type Currency,
   type EntreeBudget,
@@ -16,6 +19,7 @@ import {
   type Voyage,
   type VoyageArchive,
 } from "./format";
+import { estJour } from "./jour";
 
 /** Ce qui se modifie dans un Achat ou une Recharge du Budget courant. */
 export type SaisieBudget = Pick<EntreeBudget, "amount" | "note" | "date">;
@@ -61,6 +65,100 @@ export function supprimerEntreeBudget(etat: EtatV2, id: string): EtatV2 {
 export function modifierSoldeDepart(etat: EtatV2, solde: number): EtatV2 {
   if (!Number.isFinite(solde)) throw new Error("Solde de départ invalide.");
   return { ...etat, budget: { ...etat.budget, startBalance: solde } };
+}
+
+// ---------- Créer un Voyage, son financement, son nom ----------
+
+/** Prélèvement sur le Budget courant et apport extérieur, en CAD. Budget initial = leur somme. */
+export interface Financement {
+  prelevement: number;
+  apport: number;
+}
+
+/** Ce que le parent saisit pour créer un Voyage ; `id` et `maintenant` viennent de l'écran. */
+export interface SaisieCreation extends Financement {
+  id: string;
+  nom: string;
+  /** Départ et retour, AAAA-MM-JJ (ce que rend un `<input type=date>`). */
+  start: string;
+  end: string;
+  foreign: Currency;
+  /** Taux saisi ou récupéré : `manual` s'il a été saisi ou retouché à la main. */
+  rate: { value: number; manual: boolean };
+  /** Instant de la création : `createdAt`, la date du Transfert « Prélèvement » et celle du Taux. */
+  maintenant: Date;
+}
+
+function verifierNom(nom: string): string {
+  const n = nom.trim();
+  if (!n) throw new Error("Le nom du voyage est obligatoire.");
+  return n;
+}
+
+/**
+ * Prélèvement et apport : chacun fini et ≥ 0. Le Budget initial (leur somme)
+ * peut donc valoir 0 : un Voyage financé ensuite par des Recharges reste
+ * possible, et la SPEC permet que l'un comme l'autre vaille 0. Prélever plus
+ * que la Balance du Budget courant est permis (l'écran avertit, sans bloquer).
+ */
+function verifierFinancement(f: Financement): Financement {
+  if (!(Number.isFinite(f.prelevement) && f.prelevement >= 0))
+    throw new Error("Le prélèvement doit être un montant positif ou nul.");
+  if (!(Number.isFinite(f.apport) && f.apport >= 0)) throw new Error("L'apport doit être un montant positif ou nul.");
+  return { prelevement: f.prelevement, apport: f.apport };
+}
+
+/**
+ * Crée le Voyage actif. Le prélèvement, s'il est non nul, fait apparaître le
+ * Transfert « Prélèvement » dans le Budget courant (dérivé : voir courant.ts),
+ * daté de `createdAt` = `maintenant`.
+ *
+ * Refus (erreur, rien ne doit s'écrire) : un Voyage déjà actif, un nom vide,
+ * un départ ou un retour qui n'est pas un jour valide, un retour avant le
+ * départ, une devise qui n'est pas étrangère, un prélèvement ou un apport
+ * négatif ou illisible, un Taux qui n'est pas > 0, une date illisible.
+ */
+export function creerVoyage(etat: EtatV2, s: SaisieCreation): EtatV2 {
+  if (etat.trip) throw new Error("Un voyage est déjà en cours : terminez-le avant d'en créer un autre.");
+  const name = verifierNom(s.nom);
+  if (!estJour(s.start)) throw new Error("Date de départ invalide.");
+  if (!estJour(s.end)) throw new Error("Date de retour invalide.");
+  if (s.end < s.start) throw new Error("La date de retour doit être le jour du départ ou après.");
+  if (!(DEVISES_ETRANGERES as readonly string[]).includes(s.foreign)) throw new Error(`Devise étrangère invalide : ${s.foreign}`);
+  if (!(Number.isFinite(s.rate.value) && s.rate.value > 0)) throw new Error("Le taux doit être plus grand que zéro.");
+  const { prelevement, apport } = verifierFinancement(s);
+  if (Number.isNaN(s.maintenant.getTime())) throw new Error("Date de création illisible.");
+  const maintenant = s.maintenant.toISOString();
+  const trip: Voyage = {
+    id: s.id,
+    name,
+    start: s.start,
+    end: s.end,
+    foreign: s.foreign,
+    rate: { value: s.rate.value, fetchedAt: maintenant, manual: s.rate.manual },
+    withdrawal: prelevement,
+    contribution: apport,
+    createdAt: maintenant,
+    entries: [],
+  };
+  return { ...etat, trip };
+}
+
+/**
+ * Change le prélèvement et l'apport du Voyage actif. Le Transfert « Prélèvement »
+ * suit (créé s'il passe de 0 à plus, retiré s'il revient à 0) et garde sa date,
+ * `createdAt`, qui ne change jamais. La Balance et le Budget/jour prévu suivent.
+ */
+export function modifierFinancement(etat: EtatV2, financement: Financement): EtatV2 {
+  const t = voyageActif(etat);
+  const { prelevement, apport } = verifierFinancement(financement);
+  return { ...etat, trip: { ...t, withdrawal: prelevement, contribution: apport } };
+}
+
+/** Renomme le Voyage actif (nom nettoyé, obligatoire). */
+export function renommerVoyage(etat: EtatV2, nom: string): EtatV2 {
+  const t = voyageActif(etat);
+  return { ...etat, trip: { ...t, name: verifierNom(nom) } };
 }
 
 // ---------- Achats et Recharges du Voyage actif ----------

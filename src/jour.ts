@@ -13,7 +13,7 @@ export const instantDuJour = (ymd: string): string => {
 };
 
 /** Un jour AAAA-MM-JJ qui existe (ce que rend un `<input type=date>` rempli). */
-const estJour = (ymd: string): boolean => {
+export const estJour = (ymd: string): boolean => {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(ymd)) return false;
   const [a, m, j] = ymd.split("-").map(Number);
   return jourLocal(new Date(a, m - 1, j)) === ymd;
