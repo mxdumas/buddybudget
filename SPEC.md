@@ -171,6 +171,7 @@ Tant que le parent n'a pas mis à jour, rien n'est écrit : l'app reste sur cet 
 - Budget/jour prévu = (Budget initial + Σ Recharges) ÷ nombre de jours.
 - Reste/jour = Balance ÷ jours restants (aujourd'hui inclus ; avant le départ, on compte tous les jours).
 - Toute Balance peut devenir négative.
+- À la fin d'un Voyage, sa Balance est arrondie au centime, comme à l'affichage, avant de revenir au Budget courant : le Transfert vaut exactement le montant montré. Une Balance qui s'affiche 0,00 $ revient sans question de déficit.
 
 ## Ordre de sortie
 

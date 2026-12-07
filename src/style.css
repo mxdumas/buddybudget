@@ -207,3 +207,11 @@ button.danger-plein { background: var(--neg); border-color: var(--neg); color: #
   background: color-mix(in srgb, var(--accent) 12%, var(--card));
   border: 1px solid var(--line);
 }
+
+/* Terminer le voyage */
+#terminer { align-self: stretch; }
+.choix { border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; margin: 0; }
+.choix legend { padding: 0 4px; font-size: 0.85rem; color: var(--muted); }
+label.option { flex-direction: row; align-items: flex-start; gap: 10px; color: var(--ink); font-size: 0.95rem; padding: 6px 0; cursor: pointer; }
+label.option input { width: auto; margin-top: 3px; }
+label.option input:focus { outline-offset: 2px; }
