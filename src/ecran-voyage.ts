@@ -159,7 +159,7 @@ function renderActif(ctx: ContexteVoyage, t: Voyage) {
       }</p>`;
   }
 
-  const entries = [...t.entries].sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0));
+  const entries = [...t.entries].sort((a, b) => (Date.parse(b.date) || 0) - (Date.parse(a.date) || 0));
   const list = entries.length
     ? entries
         .map((e) => {

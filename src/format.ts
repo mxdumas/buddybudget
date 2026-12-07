@@ -11,6 +11,8 @@
 // monter VERSION_COURANTE et le type EtatCourant. `lire` ne change pas, et
 // aucune étape existante n'est jamais retirée.
 
+import { instantDuJour } from "./jour";
+
 // ====================================================================
 // Types communs
 // ====================================================================
@@ -74,8 +76,14 @@ export type EtatV1 = VoyageV1 | null;
 // }
 //
 // Montants : nombres en CAD sauf mention contraire, jamais arrondis au stockage.
-// Dates (`date`, `createdAt`) : AAAA-MM-JJ, ou date-heure ISO 8601 (les entrées
-// de la v1 en ont une) ; dates de Voyage (`start`, `end`) : AAAA-MM-JJ.
+// Règle des dates :
+// - tout horodatage (`date` d'une entrée, `createdAt`, `archivedAt`, `rate.fetchedAt`)
+//   est un instant ISO 8601 UTC, tel que le rend `toISOString()` ;
+// - une date choisie par le parent (un jour) est stockée à midi local de ce
+//   jour, converti en instant ISO (`jour.instantDuJour`) ;
+// - seules les dates de Voyage (`start`, `end`) restent des jours AAAA-MM-JJ ;
+// - toute comparaison au jour passe par `jourLocal(new Date(x))`, jamais par
+//   un découpage de la chaîne ; tout tri se fait sur l'instant (`Date.parse`).
 //
 // Les Transferts ne sont PAS stockés : ils se dérivent du Voyage actif et des
 // Voyages archivés (voir `courant.ts`) :
@@ -100,7 +108,11 @@ export interface EntreeBudget {
 /** D'où vient l'argent d'une Recharge de Voyage. `budget` crée un Transfert dans le Budget courant. */
 export type SourceRecharge = "exterieur" | "budget";
 
-/** Achat ou Recharge d'un Voyage : mêmes champs qu'en v1, plus la source d'une Recharge. */
+/**
+ * Achat ou Recharge d'un Voyage : mêmes champs qu'en v1, plus la source d'une
+ * Recharge. À la lecture, une Recharge sans source est lue comme `exterieur`,
+ * et une source sur un Achat est ignorée (retirée).
+ */
 export interface EntreeVoyage extends EntreeV1 {
   /** Présente sur une Recharge, absente sur un Achat. */
   source?: SourceRecharge;
@@ -174,6 +186,8 @@ export const etatVide = (): EtatV2 => ({
 
 export type ErreurLecture =
   | { type: "illisible" }
+  /** Une v1 dont la devise locale n'est pas CAD : traitée comme illisible, avec son message. */
+  | { type: "devise-locale" }
   | { type: "version-inconnue" }
   | { type: "version-trop-recente"; version: number };
 
@@ -188,6 +202,14 @@ type Migration = (etat: unknown) => { ok: true; etat: unknown } | { ok: false; e
 const valideurs: Record<number, (donnee: unknown) => boolean> = {
   1: estEtatV1,
   2: estEtatV2,
+};
+
+/**
+ * Normalisation d'une donnée valide de la version n, appliquée juste après sa
+ * validation (pure : rend une copie). Tolère les écarts sans perte de sens.
+ */
+const normaliseurs: Record<number, (donnee: any) => unknown> = {
+  2: normaliserV2,
 };
 
 /** Migration de la version n vers n + 1, rangée sous n. Aucune n'est jamais retirée. */
@@ -208,7 +230,7 @@ export function lire(donnee: unknown): Lecture {
   if (!valide) return echec({ type: "version-inconnue" });
   if (!valide(donnee)) return echec({ type: "illisible" });
 
-  let etat = donnee;
+  let etat = normaliseurs[version] ? normaliseurs[version](donnee) : donnee;
   for (let v = version; v < VERSION_COURANTE; v++) {
     const etape = migrations[v](etat);
     if (!etape.ok) return echec(etape.erreur);
@@ -238,14 +260,19 @@ export function lireTexte(texte: string | null): Lecture {
  * existe, devient le Voyage actif « Voyage <devise étrangère> » : apport =
  * Budget initial, prélèvement = 0, Recharges de source `exterieur`, entrées
  * intactes (même celles hors voyage), Taux courant gardé. Sa date de création
- * est la plus ancienne date connue (départ ou entrée) : comme le prélèvement
- * est nul, elle ne crée aucun Transfert. Une devise locale autre que CAD est
- * refusée comme illisible.
+ * est l'instant le plus ancien connu (première entrée, ou midi local du
+ * départ) : comme le prélèvement est nul, elle ne crée aucun Transfert. Une
+ * devise locale autre que CAD est refusée (`devise-locale`), comme illisible.
  */
 function migrerV1versV2(v1: EtatV1): ReturnType<Migration> {
   if (v1 === null) return { ok: true, etat: etatVide() };
-  if (v1.local !== LOCAL) return { ok: false, erreur: { type: "illisible" } };
-  const createdAt = v1.entries.reduce((min, e) => (e.date.slice(0, 10) < min ? e.date.slice(0, 10) : min), v1.start);
+  if (v1.local !== LOCAL) return { ok: false, erreur: { type: "devise-locale" } };
+  // L'instant le plus ancien : celui de la première entrée, ou midi local du départ.
+  let createdAt = instantDuJour(v1.start);
+  for (const e of v1.entries) {
+    const t = Date.parse(e.date);
+    if (t < Date.parse(createdAt)) createdAt = new Date(t).toISOString();
+  }
   const etat: EtatV2 = {
     ...etatVide(),
     trip: {
@@ -345,7 +372,21 @@ function estEntreeBudget(e: unknown): boolean {
 
 function estEntreeVoyage(e: unknown): boolean {
   if (!estEntreeV1(e)) return false;
-  return e.kind === "topup" ? e.source === "exterieur" || e.source === "budget" : !("source" in e);
+  // Recharge : source absente (lue comme `exterieur`) ou connue ; Achat : source ignorée.
+  return e.kind === "purchase" || e.source === undefined || e.source === "exterieur" || e.source === "budget";
+}
+
+/** Recharge sans source → `exterieur` ; source d'un Achat retirée. Rend une copie. */
+function normaliserV2(d: EtatV2): EtatV2 {
+  const voyage = <V extends Voyage>(v: V): V => ({
+    ...v,
+    entries: v.entries.map((e) => {
+      if (e.kind === "topup") return { ...e, source: e.source ?? "exterieur" };
+      const { source: _, ...achat } = e;
+      return achat;
+    }),
+  });
+  return { ...d, trip: d.trip && voyage(d.trip), archived: d.archived.map(voyage) };
 }
 
 function estVoyage(d: unknown): d is Record<string, any> {

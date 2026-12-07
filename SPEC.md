@@ -131,9 +131,11 @@ Le détail et les options écartées sont dans l'[ADR 0001](docs/adr/0001-format
 - Au lancement, une donnée d'une version plus ancienne n'est **jamais migrée en silence** : l'app ouvre le parcours de migration (ci-dessous).
 - `buddybudget.trip` n'est jamais effacée. Avant toute migration future qui réécrit `buddybudget.data`, l'ancienne valeur est copiée sous `buddybudget.data.v<N>` ; seule la plus récente est gardée.
 - La Sauvegarde est une enveloppe fixe `{ app: "buddybudget", savedAt: <ISO>, data: <état stocké tel quel> }`. Pour la v1, `data` est l'ancien Voyage, ou `null`.
+- **Dates** : tout horodatage (date d'une entrée, création, archivage) est stocké comme un instant ISO UTC ; un jour choisi par le parent est stocké à midi local de ce jour ; seuls le départ et le retour d'un Voyage restent des jours AAAA-MM-JJ. Les comparaisons au jour se font en date locale, les tris sur l'instant.
+- Plusieurs onglets peuvent ouvrir l'app : avant chaque écriture, l'app vérifie que les données stockées n'ont pas changé depuis sa dernière lecture ; sinon elle les relit (« rechargées ») au lieu de les écraser.
 - Les données propres à l'appareil (date de la dernière Sauvegarde, marqueur « changé depuis », fermeture du Rappel) vivent dans `buddybudget.device`, hors Sauvegarde et sans version.
 - **Ne jamais écrire par-dessus ce qu'on ne sait pas lire** : si les données sont illisibles ou d'une version inconnue au lancement, l'app n'écrit rien, affiche une erreur et propose la Restauration.
-- Une Restauration depuis cet écran d'erreur copie d'abord la valeur illisible telle quelle sous `buddybudget.trip.illisible` ; seule la plus récente est gardée.
+- Une Restauration depuis cet écran d'erreur copie d'abord la valeur illisible telle quelle sous `<clé lue>.illisible` (`buddybudget.data.illisible`, ou `buddybudget.trip.illisible` si `buddybudget.data` n'existait pas) ; seule la plus récente est gardée.
 
 ### Parcours de migration
 
@@ -151,7 +153,7 @@ Tant que le parent n'a pas mis à jour, rien n'est écrit : l'app reste sur cet 
 - L'ancien Voyage, s'il existe, devient le **Voyage actif**, avec toutes ses entrées telles quelles, même celles qui n'ont rien à voir avec le voyage. Son nom est « Voyage » suivi de sa devise étrangère (« Voyage USD ») ; apport = son Budget initial, prélèvement = 0 ; ses Recharges ont la source « Extérieur ».
 - Le parent le renomme s'il le veut, puis le termine par le flux normal : sa Balance revient au Budget courant par un Transfert.
 - Sans ancien Voyage (`null`), la migration se fait sans parcours : il n'y a rien à sauvegarder.
-- Un ancien Voyage dont la devise locale n'est pas CAD est traité comme illisible : rien n'est écrit, l'app propose la Restauration.
+- Un ancien Voyage dont la devise locale n'est pas CAD est traité comme illisible : rien n'est écrit, l'app le dit et propose la Restauration. Une Sauvegarde dans ce cas est refusée avec le même motif.
 
 ## Taux de change
 

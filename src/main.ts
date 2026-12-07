@@ -9,12 +9,15 @@ import { type Issue } from "./partage";
 import { lignesDuResume, preparerRestauration, type Preparation } from "./restauration";
 import { sauvegarder } from "./sauvegarder";
 import {
+  aChangeAilleurs,
   charger,
+  ConflitEcriture,
   cleIllisible,
   donneesStockees,
   enregistrer,
   mettreAJour,
   restaurer,
+  type Chargement,
   type ErreurChargement,
 } from "./storage";
 import { etatVide, VERSION_COURANTE, type EtatV2 } from "./format";
@@ -26,18 +29,25 @@ import { renderVoyage } from "./ecran-voyage";
 const app = document.querySelector<HTMLElement>("#app")!;
 const dialog = document.querySelector<HTMLDialogElement>("#dialog")!;
 
-const lecture = charger();
 /** L'état en mémoire. Pendant le parcours de migration : l'état déjà migré, pas encore écrit. */
-let etat: EtatV2 = lecture.ok ? lecture.etat : etatVide();
+let etat: EtatV2 = etatVide();
 let online = navigator.onLine;
+
+/**
+ * Ce que montre l'app : l'écran d'erreur de lecture (rien ne s'écrit), le
+ * parcours de migration (rien ne s'écrit avant « Mettre à jour »), ou l'app.
+ */
+type Mode = { type: "erreur"; erreur: ErreurChargement } | { type: "parcours"; version: number } | { type: "app" };
+let mode: Mode = { type: "app" };
+/** Un message court, affiché au prochain rendu puis oublié. */
+let avis: string | null = null;
+const MESSAGE_CONFLIT = "Les données ont changé dans un autre onglet : rechargées.";
 
 type Onglet = "budget" | "voyage" | "archives";
 let onglet: Onglet = "budget";
 /** L'écran ⚙ se superpose aux onglets jusqu'au retour. */
 let ecran: "onglets" | "sauvegarde" = "onglets";
 let sauvegardeEnCours = false;
-/** L'app normale a démarré : faux tant que l'écran d'erreur ou le parcours de migration est affiché. */
-let demarree = false;
 /** Parcours de migration : une Sauvegarde des données actuelles a réussi pendant ce parcours. */
 let sauvegardeDuParcours = false;
 
@@ -47,18 +57,41 @@ let sauvegardeDuParcours = false;
 function persister(origine: "parent" | "automatique" = "parent") {
   try {
     enregistrer(etat, origine);
-  } catch {
+  } catch (e) {
+    // Jamais écraser : on relit ce qui est stocké, et la modification refusée est oubliée.
+    if (e instanceof ConflitEcriture) return recharger(MESSAGE_CONFLIT);
     if (origine === "parent") alert("L'enregistrement a échoué : la dernière modification n'est pas gardée.");
-    // L'état en mémoire ne doit pas diverger de ce qui est stocké.
-    const relu = charger();
-    if (relu.ok) etat = relu.etat;
+    return recharger();
   }
   render();
+}
+
+function appliquer(c: Chargement) {
+  if (!c.ok) {
+    mode = { type: "erreur", erreur: c.erreur };
+    return;
+  }
+  etat = c.etat;
+  mode = c.parcours ? { type: "parcours", version: c.version } : { type: "app" };
+}
+
+/** Relit le stockage et redessine ; un dialogue ouvert (sur l'ancien état) est fermé. */
+function recharger(message?: string) {
+  if (dialog.open) dialog.close();
+  appliquer(charger());
+  avis = message ?? null;
+  render();
+}
+
+/** Au retour sur l'onglet ou à l'événement `storage` : relire si un autre onglet a écrit. */
+function verifierAilleurs() {
+  if (aChangeAilleurs()) recharger(MESSAGE_CONFLIT);
 }
 
 // ---------- taux ----------
 
 async function refreshRate() {
+  if (mode.type !== "app") return; // rien ne s'écrit hors de l'app normale
   try {
     // Garde contre une Restauration pendant l'attente : `perime` ne touche à rien.
     if ((await rafraichirTaux(() => etat.trip)) !== "ok") return;
@@ -241,19 +274,24 @@ function renderParcours(version: number) {
     const issue = await promesse;
     // Une annulation (feuille de partage fermée) ne compte pas.
     if (issue === "partage" || issue === "telecharge") sauvegardeDuParcours = true;
-    if (!demarree) renderParcours(version);
-    if (issue === "annule") app.querySelector("#parcours-etat")!.textContent = "Sauvegarde annulée : rien n'a été envoyé.";
+    render();
+    const ligne = app.querySelector("#parcours-etat");
+    if (issue === "annule" && ligne) ligne.textContent = "Sauvegarde annulée : rien n'a été envoyé.";
   });
   app.querySelector("#mettre-a-jour")!.addEventListener("click", () => {
     if (!sauvegardeDuParcours) return;
     try {
       mettreAJour(etat);
-    } catch {
+    } catch (e) {
+      // Un autre onglet a déjà mis à jour : on passe à ses données, sans les écraser.
+      if (e instanceof ConflitEcriture) return recharger(MESSAGE_CONFLIT);
       alert("La mise à jour a échoué : rien n'a été changé.");
       return;
     }
+    mode = { type: "app" };
     onglet = "budget";
-    demarrer();
+    render();
+    refreshRate();
   });
   app.querySelector("#restaurer-bouton")!.addEventListener("click", () => choisirSauvegarde());
 }
@@ -373,10 +411,11 @@ function ouvrirConfirmation(preparation: Extract<Preparation, { ok: true }>, dep
       return;
     }
     etat = nouveau; // `restaurer` a noté le changement
+    mode = { type: "app" };
     ecran = "onglets";
     dialog.close();
-    if (demarree) render();
-    else demarrer();
+    render();
+    refreshRate();
   });
   dialog.showModal();
 }
@@ -385,6 +424,8 @@ function ouvrirConfirmation(preparation: Extract<Preparation, { ok: true }>, dep
 
 const MESSAGES_ERREUR: Record<ErreurChargement["type"], string> = {
   illisible: "Les données enregistrées sur ce téléphone sont illisibles.",
+  "devise-locale":
+    "Les données enregistrées sur ce téléphone ont une devise locale autre que CAD : l'app ne sait pas les reprendre.",
   "version-inconnue": "Les données enregistrées sur ce téléphone sont dans un format inconnu.",
   "version-trop-recente":
     "Les données enregistrées sur ce téléphone viennent d'une version plus récente de l'app. Mettez l'app à jour.",
@@ -419,9 +460,21 @@ function renderErreur(erreur: ErreurChargement) {
 // ---------- rendu ----------
 
 function render() {
-  if (ecran === "sauvegarde") return renderSauvegarde();
-  renderOnglets();
-  afficherBandeauRappel();
+  if (mode.type === "erreur") renderErreur(mode.erreur);
+  else if (mode.type === "parcours") renderParcours(mode.version);
+  else if (ecran === "sauvegarde") renderSauvegarde();
+  else {
+    renderOnglets();
+    afficherBandeauRappel();
+  }
+  if (avis) {
+    const p = document.createElement("p");
+    p.className = "avis";
+    p.setAttribute("role", "status");
+    p.textContent = avis;
+    app.prepend(p);
+    avis = null;
+  }
 }
 
 // ---------- Rappel de sauvegarde ----------
@@ -463,29 +516,24 @@ function afficherBandeauRappel() {
 // Sans invite, à chaque lancement, même sur l'écran d'erreur : protège ce qui est stocké.
 const demandePersistance = assurerStockagePersistant();
 
-/** L'app normale : au lancement, après « Mettre à jour », ou après une Restauration depuis l'erreur ou le parcours. */
-function demarrer() {
-  demarree = true;
-  render();
+// Au lancement : erreur (rien d'autre ne démarre, aucune écriture possible sur
+// des données qu'on ne sait pas lire), parcours de migration (jamais de
+// migration silencieuse : rien ne s'écrit, pas même le Taux, avant « Mettre à
+// jour »), ou l'app.
+appliquer(charger());
+render();
+refreshRate();
+window.addEventListener("online", refreshRate);
+// Un autre onglet a écrit : relire plutôt que d'écraser plus tard.
+window.addEventListener("storage", (e) => {
+  if (e.key === null || e.key === "buddybudget.data") verifierAilleurs();
+});
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState !== "visible") return;
+  if (aChangeAilleurs()) recharger(MESSAGE_CONFLIT);
+  else render();
   refreshRate();
-  window.addEventListener("online", refreshRate);
-  document.addEventListener("visibilitychange", () => {
-    if (document.visibilityState === "visible") {
-      render();
-      refreshRate();
-    }
-  });
-}
-
-if (!lecture.ok) {
-  // Rien d'autre ne démarre : aucune écriture possible sur des données qu'on ne sait pas lire.
-  renderErreur(lecture.erreur);
-} else if (lecture.parcours) {
-  // Jamais de migration silencieuse : rien ne s'écrit, pas même le Taux, avant « Mettre à jour ».
-  renderParcours(lecture.version);
-} else {
-  demarrer();
-}
+});
 
 if ("serviceWorker" in navigator && import.meta.env.PROD) {
   navigator.serviceWorker.register("./sw.js");

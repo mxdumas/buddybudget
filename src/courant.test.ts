@@ -11,7 +11,7 @@ const voyage = (over: Partial<Voyage> = {}): Voyage => ({
   rate: { value: 0.5, fetchedAt: "2026-12-06T15:42:10.123Z", manual: false },
   withdrawal: 0,
   contribution: 0,
-  createdAt: "2026-12-05",
+  createdAt: "2026-12-05T17:00:00.000Z",
   entries: [],
   ...over,
 });
@@ -37,8 +37,8 @@ describe("balanceBudget", () => {
       budget: {
         startBalance: 100,
         entries: [
-          { id: "1", kind: "purchase", amount: 15.5, note: "", date: "2026-12-01" },
-          { id: "2", kind: "topup", amount: 20, note: "", date: "2026-12-02" },
+          { id: "1", kind: "purchase", amount: 15.5, note: "", date: "2026-12-01T17:00:00.000Z" },
+          { id: "2", kind: "topup", amount: 20, note: "", date: "2026-12-02T17:00:00.000Z" },
         ],
       },
     });
@@ -51,8 +51,8 @@ describe("balanceBudget", () => {
       trip: voyage({
         withdrawal: 200,
         entries: [
-          { id: "r", kind: "topup", amount: 10, currency: "EUR", rate: 0.5, note: "", date: "2027-03-02", source: "budget" },
-          { id: "s", kind: "topup", amount: 99, currency: "CAD", rate: 0.5, note: "", date: "2027-03-02", source: "exterieur" },
+          { id: "r", kind: "topup", amount: 10, currency: "EUR", rate: 0.5, note: "", date: "2027-03-02T17:00:00.000Z", source: "budget" },
+          { id: "s", kind: "topup", amount: 99, currency: "CAD", rate: 0.5, note: "", date: "2027-03-02T17:00:00.000Z", source: "exterieur" },
         ],
       }),
       archived: [
@@ -69,7 +69,7 @@ describe("balanceBudget", () => {
     const e = etat({
       trip: voyage({
         contribution: 600,
-        entries: [{ id: "r", kind: "topup", amount: 50, currency: "CAD", rate: 0.7, note: "", date: "2026-11-25", source: "exterieur" }],
+        entries: [{ id: "r", kind: "topup", amount: 50, currency: "CAD", rate: 0.7, note: "", date: "2026-11-25T17:00:00.000Z", source: "exterieur" }],
       }),
     });
     expect(transferts(e)).toEqual([]);
@@ -83,13 +83,13 @@ describe("transferts", () => {
       trip: voyage({
         withdrawal: 200,
         entries: [
-          { id: "r", kind: "topup", amount: 10, currency: "EUR", rate: 0.5, note: "", date: "2027-03-02", source: "budget" },
+          { id: "r", kind: "topup", amount: 10, currency: "EUR", rate: 0.5, note: "", date: "2027-03-02T17:00:00.000Z", source: "budget" },
         ],
       }),
     });
     expect(transferts(e)).toEqual([
-      { voyageId: "t1", voyageNom: "Paris", archive: false, mouvement: "prelevement", montant: -200, date: "2026-12-05" },
-      { voyageId: "t1", voyageNom: "Paris", archive: false, mouvement: "recharge", montant: -20, date: "2027-03-02", entreeId: "r" },
+      { voyageId: "t1", voyageNom: "Paris", archive: false, mouvement: "prelevement", montant: -200, date: "2026-12-05T17:00:00.000Z" },
+      { voyageId: "t1", voyageNom: "Paris", archive: false, mouvement: "recharge", montant: -20, date: "2027-03-02T17:00:00.000Z", entreeId: "r" },
     ]);
   });
 
@@ -118,7 +118,7 @@ describe("lignesBudget", () => {
       budget: {
         startBalance: 0,
         entries: [
-          { id: "1", kind: "purchase", amount: 1, note: "", date: "2026-12-01" },
+          { id: "1", kind: "purchase", amount: 1, note: "", date: "2026-12-01T17:00:00.000Z" },
           { id: "2", kind: "topup", amount: 2, note: "", date: "2026-12-10T10:00:00.000Z" },
         ],
       },
@@ -131,17 +131,18 @@ describe("lignesBudget", () => {
     ]);
   });
 
-  it("à date égale, une date-heure passe avant une date seule du même jour", () => {
+  it("trie sur l'instant, pas sur la chaîne (décalage horaire)", () => {
     const e = etat({
       budget: {
         startBalance: 0,
         entries: [
-          { id: "jour", kind: "purchase", amount: 1, note: "", date: "2026-12-05" },
-          { id: "heure", kind: "purchase", amount: 1, note: "", date: "2026-12-05T09:00:00.000Z" },
+          { id: "utc", kind: "purchase", amount: 1, note: "", date: "2026-12-05T10:00:00.000Z" },
+          // 09 h à Montréal = 14 h UTC : plus récent, même si la chaîne est « plus petite ».
+          { id: "montreal", kind: "purchase", amount: 1, note: "", date: "2026-12-05T09:00:00-05:00" },
         ],
       },
     });
-    expect(lignesBudget(e).map((l) => l.type === "entree" && l.entree.id)).toEqual(["heure", "jour"]);
+    expect(lignesBudget(e).map((l) => l.type === "entree" && l.entree.id)).toEqual(["montreal", "utc"]);
   });
 });
 
@@ -153,7 +154,7 @@ describe("aDesDonnees (pour le Rappel)", () => {
   it.each<[string, Partial<EtatV2>]>([
     ["un Voyage actif", { trip: voyage() }],
     ["un Voyage archivé", { archived: [archive()] }],
-    ["une entrée", { budget: { startBalance: 0, entries: [{ id: "1", kind: "topup", amount: 1, note: "", date: "2026-12-01" }] } }],
+    ["une entrée", { budget: { startBalance: 0, entries: [{ id: "1", kind: "topup", amount: 1, note: "", date: "2026-12-01T17:00:00.000Z" }] } }],
     ["un Solde de départ non nul", { budget: { startBalance: -1, entries: [] } }],
   ])("vrai avec %s", (_, over) => {
     expect(aDesDonnees(etat(over))).toBe(true);

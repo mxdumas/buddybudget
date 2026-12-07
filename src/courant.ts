@@ -63,9 +63,9 @@ export function lignesBudget(etat: EtatV2): LigneBudget[] {
     ...etat.budget.entries.map((entree): LigneBudget => ({ type: "entree", entree })),
     ...transferts(etat).map((transfert): LigneBudget => ({ type: "transfert", transfert })),
   ];
-  const date = (l: LigneBudget) => (l.type === "entree" ? l.entree.date : l.transfert.date);
-  // Tri stable ; les dates (AAAA-MM-JJ ou ISO) se comparent comme des chaînes, point de code par point de code.
-  return lignes.sort((a, b) => (date(a) < date(b) ? 1 : date(a) > date(b) ? -1 : 0));
+  const instant = (l: LigneBudget) => Date.parse(l.type === "entree" ? l.entree.date : l.transfert.date) || 0;
+  // Tri stable, sur l'instant (jamais sur la chaîne).
+  return lignes.sort((a, b) => instant(b) - instant(a));
 }
 
 /** Y a-t-il quelque chose à sauvegarder ? Sinon, pas de Rappel. */

@@ -1,6 +1,15 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { etatVide, type EtatV2 } from "./format";
-import { charger, cleIllisible, donneesStockees, enregistrer, mettreAJour, restaurer } from "./storage";
+import {
+  ConflitEcriture,
+  aChangeAilleurs,
+  charger,
+  cleIllisible,
+  donneesStockees,
+  enregistrer,
+  mettreAJour,
+  restaurer,
+} from "./storage";
 
 const V1 = "buddybudget.trip";
 const DATA = "buddybudget.data";
@@ -61,9 +70,9 @@ describe("charger : quelle clé", () => {
     expect(charger()).toEqual({ ok: true, version: 1, etat: etatVide(), parcours: false });
   });
 
-  it("une v1 non CAD est illisible", () => {
+  it("une v1 non CAD est refusée (devise locale)", () => {
     memoire({ [V1]: JSON.stringify({ ...voyageV1, local: "EUR" }) });
-    expect(charger()).toEqual({ ok: false, erreur: { type: "illisible" } });
+    expect(charger()).toEqual({ ok: false, erreur: { type: "devise-locale" } });
   });
 
   it("une buddybudget.data illisible ne retombe jamais sur la v1", () => {
@@ -270,5 +279,80 @@ describe("marqueur « changé depuis » au point d'écriture", () => {
     });
     expect(() => enregistrer(etatV2())).toThrow();
     expect(changement(donnees)).toBeUndefined();
+  });
+});
+
+describe("concurrence entre onglets", () => {
+  it("deux onglets en parcours : le second « Mettre à jour » est refusé, sans écraser", () => {
+    const donnees = memoire({ [V1]: JSON.stringify(voyageV1) });
+    const b = charger(); // l'onglet B lit la v1…
+    if (!b.ok) throw new Error();
+    // …pendant que l'onglet A met à jour puis ajoute un Achat.
+    const deA = JSON.stringify({ ...etatV2(), version: 2 });
+    donnees.set(DATA, deA);
+    expect(aChangeAilleurs()).toBe(true);
+    expect(() => mettreAJour(b.etat)).toThrow(ConflitEcriture);
+    expect(donnees.get(DATA)).toBe(deA);
+    // B relit : il passe aux données déjà migrées, sans parcours.
+    expect(charger()).toEqual({ ok: true, version: 2, etat: etatV2(), parcours: false });
+    expect(aChangeAilleurs()).toBe(false);
+  });
+
+  it("refuse d'écrire si la valeur stockée a changé depuis la lecture", () => {
+    const donnees = memoire({ [DATA]: JSON.stringify(etatV2(1)) });
+    charger();
+    const autre = JSON.stringify(etatV2(2));
+    donnees.set(DATA, autre);
+    expect(() => enregistrer(etatV2(3))).toThrow(ConflitEcriture);
+    expect(() => enregistrer(etatV2(3), "automatique")).toThrow(ConflitEcriture);
+    expect(donnees.get(DATA)).toBe(autre);
+    expect(changement(donnees)).toBeUndefined();
+  });
+
+  it("refuse aussi si la valeur a disparu ou est apparue", () => {
+    const donnees = memoire({ [DATA]: JSON.stringify(etatV2(1)) });
+    charger();
+    donnees.delete(DATA);
+    expect(() => enregistrer(etatV2(3))).toThrow(ConflitEcriture);
+
+    const d2 = memoire({});
+    charger();
+    d2.set(DATA, JSON.stringify(etatV2(9)));
+    expect(() => enregistrer(etatV2(3))).toThrow(ConflitEcriture);
+  });
+
+  it("ses propres écritures successives ne sont pas des conflits", () => {
+    memoire({ [DATA]: JSON.stringify(etatV2(1)) });
+    charger();
+    enregistrer(etatV2(2));
+    enregistrer(etatV2(3), "automatique");
+    expect(aChangeAilleurs()).toBe(false);
+    expect(() => enregistrer(etatV2(4))).not.toThrow();
+  });
+
+  it("après « Mettre à jour », l'onglet connaît ce qu'il a écrit", () => {
+    memoire({ [V1]: JSON.stringify(voyageV1) });
+    const c = charger();
+    if (!c.ok) throw new Error();
+    mettreAJour(c.etat);
+    expect(aChangeAilleurs()).toBe(false);
+    expect(() => enregistrer(c.etat)).not.toThrow();
+  });
+
+  it("la Restauration remplace tout, même après un changement ailleurs, puis le connaît", () => {
+    const donnees = memoire({ [DATA]: JSON.stringify(etatV2(1)) });
+    charger();
+    donnees.set(DATA, JSON.stringify(etatV2(2)));
+    restaurer(etatV2(5));
+    expect(JSON.parse(donnees.get(DATA)!)).toEqual(etatV2(5));
+    expect(aChangeAilleurs()).toBe(false);
+    expect(() => enregistrer(etatV2(6))).not.toThrow();
+  });
+
+  it("aChangeAilleurs reste faux sur des données illisibles (rien à relire)", () => {
+    const donnees = memoire({ [DATA]: "{ abîmé" });
+    charger();
+    donnees.set(DATA, JSON.stringify(etatV2()));
+    expect(aChangeAilleurs()).toBe(false);
   });
 });

@@ -73,6 +73,8 @@ export function messageDeRefus(erreur: ErreurSauvegarde): string {
       return "Ce fichier n'est pas une Sauvegarde de BuddyBudget.";
     case "illisible":
       return "Cette Sauvegarde est abîmée : ses données sont illisibles.";
+    case "devise-locale":
+      return "Cette Sauvegarde a une devise locale autre que CAD : l'app ne sait pas la reprendre.";
     case "version-inconnue":
       return "Cette Sauvegarde est dans un format inconnu.";
     case "version-trop-recente":

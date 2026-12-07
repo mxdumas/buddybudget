@@ -98,9 +98,10 @@ describe("preparerRestauration : refus sans rien toucher", () => {
   });
 
   it("refuse une Sauvegarde v1 dont la devise locale n'est pas CAD", () => {
-    expect(preparerRestauration(enveloppe({ ...voyageV1, local: "EUR" }))).toMatchObject({
+    expect(preparerRestauration(enveloppe({ ...voyageV1, local: "EUR" }))).toEqual({
       ok: false,
-      erreur: { type: "illisible" },
+      erreur: { type: "devise-locale" },
+      message: "Cette Sauvegarde a une devise locale autre que CAD : l'app ne sait pas la reprendre.",
     });
   });
 });

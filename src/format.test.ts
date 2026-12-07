@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { summarize } from "./budget";
 import { VERSION_COURANTE, etatVide, lire, lireTexte, type EtatV2 } from "./format";
+import { instantDuJour } from "./jour";
 
 // Un Voyage v1 tel que l'app l'écrit sous `buddybudget.trip` (anonymisé).
 // Le premier Achat est daté avant le départ : une entrée sans rapport avec le
@@ -64,7 +65,7 @@ const etatV2 = (): EtatV2 => ({
   budget: {
     startBalance: 120,
     entries: [
-      { id: "b1", kind: "purchase", amount: 15, note: "Cinéma", date: "2026-12-01" },
+      { id: "b1", kind: "purchase", amount: 15, note: "Cinéma", date: "2026-12-01T17:00:00.000Z" },
       { id: "b2", kind: "topup", amount: 20, note: "", date: "2026-12-02T10:00:00.000Z" },
     ],
   },
@@ -80,8 +81,8 @@ const etatV2 = (): EtatV2 => ({
     createdAt: "2026-12-05T12:00:00.000Z",
     entries: [
       { id: "e1", kind: "purchase", amount: 10, currency: "EUR", rate: 0.66, note: "", date: "2027-03-02T09:00:00.000Z" },
-      { id: "e2", kind: "topup", amount: 50, currency: "CAD", rate: 0.66, note: "", date: "2027-03-03", source: "budget" },
-      { id: "e3", kind: "topup", amount: 20, currency: "EUR", rate: 0.66, note: "", date: "2027-03-04", source: "exterieur" },
+      { id: "e2", kind: "topup", amount: 50, currency: "CAD", rate: 0.66, note: "", date: "2027-03-03T17:00:00.000Z", source: "budget" },
+      { id: "e3", kind: "topup", amount: 20, currency: "EUR", rate: 0.66, note: "", date: "2027-03-04T17:00:00.000Z", source: "exterieur" },
     ],
   },
   archived: [
@@ -94,7 +95,7 @@ const etatV2 = (): EtatV2 => ({
       rate: { value: 0.73, fetchedAt: "2026-06-05T00:00:00.000Z", manual: false },
       withdrawal: 0,
       contribution: 200,
-      createdAt: "2026-05-20",
+      createdAt: "2026-05-20T16:00:00.000Z",
       entries: [],
       archivedAt: "2026-06-06T08:00:00.000Z",
       outcome: "revenue",
@@ -109,9 +110,9 @@ const etatV2 = (): EtatV2 => ({
       rate: { value: 0.73, fetchedAt: "2026-08-02T00:00:00.000Z", manual: false },
       withdrawal: 50,
       contribution: 0,
-      createdAt: "2026-07-30",
+      createdAt: "2026-07-30T16:00:00.000Z",
       entries: [
-        { id: "x", kind: "purchase", amount: 73, currency: "USD", rate: 0.73, note: "", date: "2026-08-01" },
+        { id: "x", kind: "purchase", amount: 73, currency: "USD", rate: 0.73, note: "", date: "2026-08-01T16:00:00.000Z" },
       ],
       archivedAt: "2026-08-03T08:00:00.000Z",
       outcome: "deficit-reporte",
@@ -126,9 +127,9 @@ const etatV2 = (): EtatV2 => ({
       rate: { value: 0.66, fetchedAt: "2026-09-02T00:00:00.000Z", manual: false },
       withdrawal: 0,
       contribution: 10,
-      createdAt: "2026-09-01",
+      createdAt: "2026-09-01T16:00:00.000Z",
       entries: [
-        { id: "y", kind: "purchase", amount: 20, currency: "CAD", rate: 0.66, note: "", date: "2026-09-01" },
+        { id: "y", kind: "purchase", amount: 20, currency: "CAD", rate: 0.66, note: "", date: "2026-09-01T16:00:00.000Z" },
       ],
       archivedAt: "2026-09-03T08:00:00.000Z",
       outcome: "deficit-laisse",
@@ -170,8 +171,8 @@ describe("migration v1 → v2", () => {
         rate: { value: 0.7134, fetchedAt: "2026-12-06T15:42:10.123Z", manual: false },
         withdrawal: 0,
         contribution: 600,
-        // La plus ancienne date connue : l'Achat d'avant le départ.
-        createdAt: "2026-11-02",
+        // L'instant le plus ancien connu : l'Achat d'avant le départ.
+        createdAt: "2026-11-02T19:03:44.512Z",
         entries: [
           voyageReel.entries[0],
           voyageReel.entries[1],
@@ -182,9 +183,16 @@ describe("migration v1 → v2", () => {
     });
   });
 
-  it("date la création au départ quand aucune entrée n'est plus ancienne", () => {
+  it("date la création à midi local du départ quand aucune entrée n'est plus ancienne", () => {
     const v = { ...copie(voyageReel), entries: copie(voyageReel.entries.slice(1)) };
-    expect(migre(v).trip?.createdAt).toBe("2026-11-20");
+    expect(migre(v).trip?.createdAt).toBe(instantDuJour("2026-11-20"));
+    expect(migre({ ...v, entries: [] }).trip?.createdAt).toBe(instantDuJour("2026-11-20"));
+  });
+
+  it("compare les instants, pas les chaînes : une entrée datée avec décalage horaire", () => {
+    const v = copie(voyageReel) as any;
+    v.entries = [{ ...v.entries[1], date: "2026-11-01T23:30:00-05:00" }];
+    expect(migre(v).trip?.createdAt).toBe("2026-11-02T04:30:00.000Z");
   });
 
   it("garde les champs inconnus des entrées", () => {
@@ -198,8 +206,8 @@ describe("migration v1 → v2", () => {
     expect(etatVide()).toEqual({ version: 2, budget: { startBalance: 0, entries: [] }, trip: null, archived: [] });
   });
 
-  it("refuse comme illisible un Voyage dont la devise locale n'est pas CAD", () => {
-    expect(lire({ ...copie(voyageReel), local: "EUR" })).toEqual({ ok: false, erreur: { type: "illisible" } });
+  it("refuse un Voyage dont la devise locale n'est pas CAD (erreur dédiée)", () => {
+    expect(lire({ ...copie(voyageReel), local: "EUR" })).toEqual({ ok: false, erreur: { type: "devise-locale" } });
   });
 
   it("ne modifie pas la donnée v1 lue", () => {
@@ -274,9 +282,7 @@ describe("lire : v2", () => {
     ["un Voyage actif sans nom", (e: any) => delete e.trip.name],
     ["un Voyage actif sans prélèvement", (e: any) => delete e.trip.withdrawal],
     ["un Voyage actif sans date de création", (e: any) => delete e.trip.createdAt],
-    ["une Recharge sans source", (e: any) => delete e.trip.entries[1].source],
     ["une Recharge à la source inconnue", (e: any) => (e.trip.entries[1].source = "banque")],
-    ["un Achat avec une source", (e: any) => (e.trip.entries[0].source = "budget")],
     ["une devise étrangère inconnue", (e: any) => (e.trip.foreign = "JPY")],
     ["des archives qui ne sont pas une liste", (e: any) => (e.archived = {})],
     ["un Voyage archivé sans sort", (e: any) => delete e.archived[0].outcome],
@@ -287,6 +293,22 @@ describe("lire : v2", () => {
     const e = etatV2();
     abimer(e);
     expect(lire(e)).toEqual({ ok: false, erreur: { type: "illisible" } });
+  });
+
+  it("lit une Recharge sans source comme extérieure, et ignore la source d'un Achat", () => {
+    const e = etatV2() as any;
+    delete e.trip.entries[1].source;
+    e.trip.entries[0].source = "budget";
+    e.archived[1].entries[0].source = "exterieur";
+    e.archived[0].entries = [{ id: "z", kind: "topup", amount: 1, currency: "CAD", rate: 1, note: "", date: "2026-06-02T16:00:00.000Z" }];
+    const lecture = lire(e);
+    if (!lecture.ok) throw new Error(lecture.erreur.type);
+    expect(lecture.etat.trip!.entries[1].source).toBe("exterieur");
+    expect("source" in lecture.etat.trip!.entries[0]).toBe(false);
+    expect("source" in lecture.etat.archived[1].entries[0]).toBe(false);
+    expect(lecture.etat.archived[0].entries[0].source).toBe("exterieur");
+    // La donnée lue n'est pas modifiée.
+    expect(e.trip.entries[0].source).toBe("budget");
   });
 
   it("refuse une version plus récente que l'app", () => {

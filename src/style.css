@@ -198,3 +198,13 @@ button.danger-plein { background: var(--neg); border-color: var(--neg); color: #
 /* ---------- parcours de migration ---------- */
 .parcours p { margin: 0; }
 .etapes { margin: 0; padding-left: 1.2em; display: flex; flex-direction: column; gap: 16px; }
+
+/* ---------- avis court (données rechargées) ---------- */
+.avis {
+  margin: 0;
+  padding: 10px 14px;
+  border-radius: 12px;
+  font-size: 0.9rem;
+  background: color-mix(in srgb, var(--accent) 12%, var(--card));
+  border: 1px solid var(--line);
+}

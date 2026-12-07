@@ -8,6 +8,11 @@
 // verrouillée tant qu'une lecture n'a pas réussi, et pendant le parcours de
 // migration tant que le parent n'a pas choisi « Mettre à jour ».
 //
+// Plusieurs onglets (ou une PWA et un onglet) partagent le même stockage :
+// concurrence optimiste. Le module retient le texte de `buddybudget.data` lu ou
+// écrit en dernier, et refuse d'écrire (`ConflitEcriture`) si la valeur stockée a
+// changé entre-temps : le lanceur relit alors au lieu d'écraser.
+//
 // Pour une future v3 : `mettreAJour` copiera d'abord l'ancienne valeur de
 // `buddybudget.data` sous `buddybudget.data.v<N>` (seule la plus récente gardée).
 
@@ -34,6 +39,16 @@ export type Chargement =
 let verrou: "ferme" | "parcours" | "ouvert" = "ferme";
 /** La clé dont la valeur a été lue au lancement. */
 let cleLue = CLE_DONNEES;
+/** Le texte de `buddybudget.data` lu ou écrit en dernier par cet onglet (`null` : clé absente). */
+let connu: string | null = null;
+
+/** La valeur stockée a changé depuis la dernière lecture ou écriture de cet onglet : rien n'a été écrit. */
+export class ConflitEcriture extends Error {
+  constructor() {
+    super("Écriture refusée : les données ont changé ailleurs (autre onglet).");
+    this.name = "ConflitEcriture";
+  }
+}
 
 /**
  * Au lancement : lit `buddybudget.data` si elle existe, sinon `buddybudget.trip`
@@ -44,9 +59,10 @@ let cleLue = CLE_DONNEES;
 export function charger(): Chargement {
   verrou = "ferme";
   cleLue = CLE_DONNEES;
+  connu = null;
   let brut: string | null;
   try {
-    brut = localStorage.getItem(CLE_DONNEES);
+    brut = connu = localStorage.getItem(CLE_DONNEES);
     if (brut === null) {
       cleLue = CLE_V1;
       brut = localStorage.getItem(CLE_V1);
@@ -66,11 +82,16 @@ export function charger(): Chargement {
  * « Mettre à jour », au bout du parcours de migration : écrit l'état migré
  * dans `buddybudget.data`. L'ancienne valeur reste en place (`buddybudget.trip`
  * n'est pas touchée). Pas de changement noté : ce sont les données qu'on vient
- * de sauvegarder, sous une autre forme.
+ * de sauvegarder, sous une autre forme. Si `buddybudget.data` a changé depuis
+ * la lecture (un autre onglet a déjà mis à jour), rien n'est écrit :
+ * `ConflitEcriture`, et il faut relire.
  */
 export function mettreAJour(etat: EtatCourant): void {
   if (verrou !== "parcours") throw new Error("Mise à jour refusée : aucun parcours de migration en cours.");
-  localStorage.setItem(CLE_DONNEES, texteRelisible(etat));
+  const texte = texteRelisible(etat);
+  verifierInchange();
+  localStorage.setItem(CLE_DONNEES, texte);
+  connu = texte;
   verrou = "ouvert";
 }
 
@@ -81,6 +102,7 @@ export function mettreAJour(etat: EtatCourant): void {
  * brute est d'abord copiée sous `<clé lue>.illisible` (seule la plus récente
  * est gardée) : on ne perd jamais ce qu'on n'a pas su lire.
  * Si une écriture échoue, l'erreur remonte et le verrou reste tel qu'il était.
+ * Pas de vérification de concurrence : la Restauration remplace tout, par choix.
  */
 export function restaurer(etat: EtatCourant): void {
   const avant = verrou;
@@ -89,14 +111,29 @@ export function restaurer(etat: EtatCourant): void {
       const brut = localStorage.getItem(cleLue);
       if (brut !== null) localStorage.setItem(cleIllisible(), brut);
     }
+    const texte = texteRelisible(etat);
+    localStorage.setItem(CLE_DONNEES, texte);
+    connu = texte;
     verrou = "ouvert";
-    ecrire(etat);
   } catch (e) {
     verrou = avant;
     throw e;
   }
   // Toujours un changement, même vers une Sauvegarde vide.
   noterChangement(new Date());
+}
+
+/**
+ * `buddybudget.data` a-t-elle changé depuis la dernière lecture ou écriture de
+ * cet onglet ? (Pour relire au retour sur l'onglet ou à l'événement `storage`.)
+ */
+export function aChangeAilleurs(): boolean {
+  if (verrou === "ferme") return false;
+  try {
+    return localStorage.getItem(CLE_DONNEES) !== connu;
+  } catch {
+    return false;
+  }
 }
 
 /** Où la Restauration range une valeur illisible : à côté de la clé lue. */
@@ -126,7 +163,15 @@ export function enregistrer(etat: EtatCourant, origine: "parent" | "automatique"
 
 function ecrire(etat: EtatCourant): void {
   if (verrou !== "ouvert") throw new Error("Écriture refusée : les données stockées n'ont pas pu être lues ou attendent leur mise à jour.");
-  localStorage.setItem(CLE_DONNEES, texteRelisible(etat));
+  const texte = texteRelisible(etat);
+  verifierInchange();
+  localStorage.setItem(CLE_DONNEES, texte);
+  connu = texte;
+}
+
+/** Juste avant d'écrire : la valeur stockée est-elle toujours celle que cet onglet connaît ? */
+function verifierInchange(): void {
+  if (localStorage.getItem(CLE_DONNEES) !== connu) throw new ConflitEcriture();
 }
 
 /**
