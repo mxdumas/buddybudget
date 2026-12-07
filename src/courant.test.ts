@@ -144,6 +144,25 @@ describe("lignesBudget", () => {
     });
     expect(lignesBudget(e).map((l) => l.type === "entree" && l.entree.id)).toEqual(["montreal", "utc"]);
   });
+  it("à instant égal, la dernière saisie passe en premier (tri stable)", () => {
+    const midi = "2026-12-07T17:00:00.000Z";
+    const e = etat({
+      budget: {
+        startBalance: 0,
+        entries: [
+          { id: "1", kind: "purchase", amount: 1, note: "", date: midi },
+          { id: "2", kind: "topup", amount: 1, note: "", date: "2026-12-01T17:00:00.000Z" },
+          { id: "3", kind: "purchase", amount: 1, note: "", date: midi },
+          { id: "4", kind: "purchase", amount: 1, note: "", date: midi },
+        ],
+      },
+    });
+    const ids = () => lignesBudget(e).map((l) => l.type === "entree" && l.entree.id);
+    expect(ids()).toEqual(["4", "3", "1", "2"]);
+    // Même résultat à chaque appel, et l'état n'est pas réordonné.
+    expect(ids()).toEqual(["4", "3", "1", "2"]);
+    expect(e.budget.entries.map((x) => x.id)).toEqual(["1", "2", "3", "4"]);
+  });
 });
 
 describe("aDesDonnees (pour le Rappel)", () => {

@@ -21,3 +21,9 @@ export const fmtDate = (iso: string, withTime = false) =>
   );
 
 export const parseAmount = (v: FormDataEntryValue | null) => Number(String(v ?? "").replace(",", "."));
+
+/** Libellés d'un Achat ou d'une Recharge, accordés (« Modifier l'achat », « Supprimer cette recharge ? »). */
+export const LIBELLES_ENTREE: Record<"purchase" | "topup", { nom: string; defini: string; demonstratif: string }> = {
+  purchase: { nom: "Achat", defini: "l'achat", demonstratif: "cet achat" },
+  topup: { nom: "Recharge", defini: "la recharge", demonstratif: "cette recharge" },
+};

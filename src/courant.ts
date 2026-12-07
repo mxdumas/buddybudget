@@ -64,8 +64,10 @@ export function lignesBudget(etat: EtatV2): LigneBudget[] {
     ...transferts(etat).map((transfert): LigneBudget => ({ type: "transfert", transfert })),
   ];
   const instant = (l: LigneBudget) => Date.parse(l.type === "entree" ? l.entree.date : l.transfert.date) || 0;
-  // Tri stable, sur l'instant (jamais sur la chaîne).
-  return lignes.sort((a, b) => instant(b) - instant(a));
+  // Tri stable, sur l'instant (jamais sur la chaîne). Les entrées se stockent
+  // dans l'ordre de saisie et un jour choisi vaut midi local : à instant égal,
+  // la liste inversée d'abord met la dernière saisie en premier.
+  return lignes.reverse().sort((a, b) => instant(b) - instant(a));
 }
 
 /** Y a-t-il quelque chose à sauvegarder ? Sinon, pas de Rappel. */
