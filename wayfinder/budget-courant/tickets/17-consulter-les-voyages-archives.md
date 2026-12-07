@@ -1,7 +1,7 @@
 ---
 title: Consulter les Voyages archivés
 labels: [enhancement]
-status: open
+status: closed
 assignee: claude:orchestrateur
 claimed-at: 2026-12-07T15:02:16Z
 blocked-by: [BUD.16]
