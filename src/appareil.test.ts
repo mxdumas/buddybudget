@@ -1,5 +1,12 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { aChangeDepuisSauvegarde, lireAppareil, noterChangement, noterSauvegarde } from "./appareil";
+import {
+  aChangeDepuisSauvegarde,
+  fermerRappel,
+  forcerRappel,
+  lireAppareil,
+  noterChangement,
+  noterSauvegarde,
+} from "./appareil";
 
 const faux = (valeur: string | null) => {
   const donnees = new Map<string, string>();
@@ -106,5 +113,44 @@ describe("marqueur « changé depuis »", () => {
     noterSauvegarde(new Date("2026-12-07T10:00:00.000Z"));
     noterChangement(new Date("2026-12-07T10:00:30.000Z"));
     expect(aChangeDepuisSauvegarde(lireAppareil())).toBe(true);
+  });
+});
+
+describe("Rappel de sauvegarde", () => {
+  it("se ferme jusqu'au lendemain : note la date locale du jour", () => {
+    faux(JSON.stringify({ dernierChangement: "2026-12-07T10:00:00.000Z" }));
+    fermerRappel(new Date(2026, 11, 7, 23, 30));
+    expect(lireAppareil()).toEqual({ dernierChangement: "2026-12-07T10:00:00.000Z", rappelFerme: "2026-12-07" });
+  });
+
+  it.each([
+    ["un nombre", 42],
+    ["une chaîne qui n'est pas une date", "hier"],
+    ["une date complète", "2026-12-07T10:00:00.000Z"],
+  ])("ignore une fermeture illisible : %s", (_, valeur) => {
+    faux(JSON.stringify({ rappelFerme: valeur }));
+    expect(lireAppareil()).toEqual({});
+  });
+
+  it.each([
+    ["une chaîne", "oui"],
+    ["un nombre", 1],
+    ["faux", false],
+  ])("ignore un forçage illisible : %s", (_, valeur) => {
+    faux(JSON.stringify({ rappelForce: valeur }));
+    expect(lireAppareil()).toEqual({});
+  });
+
+  it("forcer (fin d'un Voyage) annule une fermeture du jour", () => {
+    faux(JSON.stringify({ rappelFerme: "2026-12-07", autre: 3 }));
+    forcerRappel();
+    expect(lireAppareil()).toEqual({ rappelForce: true, autre: 3 });
+  });
+
+  it("une Sauvegarde réussie lève le forçage", () => {
+    faux(null);
+    forcerRappel();
+    noterSauvegarde(new Date("2026-12-07T15:04:05.678Z"));
+    expect(lireAppareil()).toEqual({ derniereSauvegarde: "2026-12-07T15:04:05.678Z" });
   });
 });

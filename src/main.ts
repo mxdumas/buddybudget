@@ -2,7 +2,9 @@ import "./style.css";
 import { CURRENCIES, summarize, toLocal, type Currency, type Entry, type Trip } from "./budget";
 import { esc } from "./html";
 import { fetchRate, rafraichirTaux } from "./rates";
-import { lireAppareil, noterChangement, noterSauvegarde } from "./appareil";
+import { fermerRappel, lireAppareil, noterSauvegarde } from "./appareil";
+import { jourLocal } from "./jour";
+import { afficherRappel } from "./rappel";
 import { assurerStockagePersistant, etatStockagePersistant, type EtatPersistance } from "./persistance";
 import { fichierDeSauvegarde } from "./sauvegarde";
 import { type Issue } from "./partage";
@@ -24,10 +26,7 @@ let demarree = false;
 
 // ---------- utilitaires ----------
 
-const todayYmd = () => {
-  const d = new Date();
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-};
+const todayYmd = () => jourLocal(new Date());
 
 // `money` et `fmtDate` servent dans du HTML : leur sortie est déjà échappée.
 const money = (n: number, c: Currency) =>
@@ -56,8 +55,9 @@ function brancherBoutonSauvegarde() {
   });
 }
 
-function persist() {
-  saveTrip(trip);
+/** `automatique` : écriture faite par l'app seule (Taux récupéré en fond), qui ne compte pas comme un changement. */
+function persist(origine: "parent" | "automatique" = "parent") {
+  saveTrip(trip, origine);
   render();
 }
 
@@ -68,7 +68,7 @@ async function refreshRate() {
     // Garde contre une Restauration pendant l'attente : `perime` ne touche à rien.
     if ((await rafraichirTaux(() => trip)) !== "ok") return;
     online = true;
-    persist();
+    persist("automatique");
   } catch {
     online = false;
     render();
@@ -514,8 +514,7 @@ function ouvrirConfirmation(preparation: Extract<Preparation, { ok: true }>, dep
       ouvrirRefus("L'écriture a échoué : la Restauration n'a pas eu lieu.");
       return;
     }
-    noterChangement(new Date());
-    trip = etat;
+    trip = etat; // `restaurer` a noté le changement
     ecran = "voyage";
     dialog.close();
     if (demarree) render();
@@ -562,9 +561,44 @@ function renderErreur(erreur: ErreurChargement) {
 // ---------- démarrage ----------
 
 function render() {
-  if (ecran === "sauvegarde") renderSauvegarde();
-  else if (trip) renderMain(trip);
+  if (ecran === "sauvegarde") return renderSauvegarde();
+  if (trip) renderMain(trip);
   else renderSetup();
+  afficherBandeauRappel();
+}
+
+// ---------- Rappel de sauvegarde ----------
+
+/**
+ * Le bandeau en haut de l'écran du Voyage et de l'écran de démarrage (pas sur
+ * l'écran ⚙, où l'on sauvegarde, ni sur l'écran d'erreur de lecture). Il mène à
+ * l'écran ⚙ ; ✕ le cache jusqu'au lendemain. Il n'écrit que dans `buddybudget.device`.
+ */
+function afficherBandeauRappel() {
+  const appareil = lireAppareil();
+  if (!afficherRappel(appareil, new Date(), trip !== null)) return;
+  const bandeau = document.createElement("aside");
+  bandeau.className = "rappel";
+  bandeau.setAttribute("role", "status");
+  bandeau.innerHTML = `
+    <p>${
+      appareil.derniereSauvegarde
+        ? "Les données ont changé depuis la dernière Sauvegarde."
+        : "Aucune Sauvegarde n'a encore été faite."
+    } Pensez à en faire une.</p>
+    <div class="rappel-actions">
+      <button class="primary" id="rappel-sauvegarder">Sauvegarder…</button>
+      <button class="icone" id="rappel-fermer" aria-label="Fermer jusqu'à demain" title="Fermer jusqu'à demain">✕</button>
+    </div>`;
+  bandeau.querySelector("#rappel-sauvegarder")!.addEventListener("click", () => {
+    ecran = "sauvegarde";
+    render();
+  });
+  bandeau.querySelector("#rappel-fermer")!.addEventListener("click", () => {
+    fermerRappel(new Date());
+    render();
+  });
+  app.prepend(bandeau);
 }
 
 // Sans invite, à chaque lancement, même sur l'écran d'erreur : protège ce qui est stocké.
