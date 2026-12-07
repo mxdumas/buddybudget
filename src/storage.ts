@@ -92,17 +92,19 @@ export function charger(): Chargement {
  * « Mettre à jour », au bout du parcours de migration : écrit l'état migré
  * dans `buddybudget.data`. L'ancienne valeur reste en place (`buddybudget.trip`
  * n'est pas touchée). Pas de changement noté : ce sont les données qu'on vient
- * de sauvegarder, sous une autre forme. Si `buddybudget.data` a changé depuis
- * la lecture (un autre onglet a déjà mis à jour), rien n'est écrit :
- * `ConflitEcriture`, et il faut relire.
+ * de sauvegarder, sous une autre forme. `texteSauvegarde` : le texte
+ * réellement mis dans la Sauvegarde du parcours (`texteStocke` au moment de
+ * construire le fichier). Rien n'est écrit (`ConflitEcriture`, il faut relire) :
+ * - si `buddybudget.data` a changé depuis la lecture (`donnees` : un autre
+ *   onglet a déjà mis à jour) ;
+ * - si la Sauvegarde ne correspond pas aux données lues et stockées (`v1` :
+ *   l'ancienne app a écrit entre-temps ; il faut refaire la Sauvegarde).
  */
-export function mettreAJour(etat: EtatCourant): void {
+export function mettreAJour(etat: EtatCourant, texteSauvegarde: string | null | undefined): void {
   if (verrou !== "parcours") throw new Error("Mise à jour refusée : aucun parcours de migration en cours.");
   const texte = texteRelisible(etat);
   verifierInchange();
-  // La v1 a changé depuis le chargement (ancienne app dans un autre onglet) :
-  // l'état migré et la Sauvegarde du parcours sont périmés.
-  if (v1AChange()) throw new ConflitEcriture("v1");
+  if (!sauvegardeAJour(texteSauvegarde)) throw new ConflitEcriture("v1");
   localStorage.setItem(CLE_DONNEES, texte);
   connu = texte;
   verrou = "ouvert";
@@ -152,6 +154,21 @@ export function aChangeAilleurs(): Changement | null {
   }
 }
 
+/**
+ * Pendant le parcours : la Sauvegarde faite (son texte) contient-elle
+ * exactement les données lues au chargement, qui sont aussi celles encore
+ * stockées ? Sinon « Mettre à jour » reste inactif et est refusé.
+ */
+export function sauvegardeAJour(texteSauvegarde: string | null | undefined): boolean {
+  if (verrou !== "parcours" || texteSauvegarde === undefined) return false;
+  const lu = cleLue === CLE_V1 ? brutV1Lu : connu;
+  try {
+    return texteSauvegarde === lu && localStorage.getItem(cleLue) === lu;
+  } catch {
+    return false;
+  }
+}
+
 function v1AChange(): boolean {
   return verrou === "parcours" && cleLue === CLE_V1 && localStorage.getItem(CLE_V1) !== brutV1Lu;
 }
@@ -166,11 +183,17 @@ export const cleIllisible = (): string => `${cleLue}.illisible`;
  * `null`. Refusée tant que rien n'a été lu avec succès.
  */
 export function donneesStockees(): unknown {
-  if (verrou === "ferme") throw new Error("Sauvegarde refusée : les données stockées n'ont pas pu être lues.");
-  const brut =
-    localStorage.getItem(CLE_DONNEES) ??
-    (verrou === "parcours" && cleLue === CLE_V1 ? brutV1Lu : localStorage.getItem(CLE_V1));
+  const brut = texteStocke();
   return brut === null ? null : JSON.parse(brut);
+}
+
+/** Le texte brut que `donneesStockees` lit : à retenir pour savoir ce qu'une Sauvegarde contient. */
+export function texteStocke(): string | null {
+  if (verrou === "ferme") throw new Error("Sauvegarde refusée : les données stockées n'ont pas pu être lues.");
+  return (
+    localStorage.getItem(CLE_DONNEES) ??
+    (verrou === "parcours" && cleLue === CLE_V1 ? brutV1Lu : localStorage.getItem(CLE_V1))
+  );
 }
 
 /**

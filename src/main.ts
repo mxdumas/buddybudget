@@ -13,7 +13,8 @@ import {
   charger,
   ConflitEcriture,
   cleIllisible,
-  donneesStockees,
+  sauvegardeAJour,
+  texteStocke,
   enregistrer,
   mettreAJour,
   restaurer,
@@ -51,7 +52,7 @@ let onglet: Onglet = "budget";
 let ecran: "onglets" | "sauvegarde" = "onglets";
 let sauvegardeEnCours = false;
 /** Parcours de migration : une Sauvegarde des données actuelles a réussi pendant ce parcours. */
-let sauvegardeDuParcours = false;
+let texteSauvegardeDuParcours: string | null | undefined;
 
 // ---------- écriture ----------
 
@@ -98,7 +99,7 @@ function verifierAilleurs() {
  */
 function surChangement(quoi: Changement) {
   if (quoi === "v1") {
-    sauvegardeDuParcours = false;
+    texteSauvegardeDuParcours = undefined;
     return recharger(MESSAGE_V1);
   }
   recharger(MESSAGE_CONFLIT);
@@ -223,21 +224,24 @@ function renderSauvegarde() {
  * confirmation de Restauration. L'enveloppe porte la valeur stockée telle
  * quelle (la v1 brute pendant le parcours). À appeler directement dans le
  * geste du parent : tout se prépare sans attendre, car le partage exige le
- * geste encore frais. `undefined` : rien n'a été envoyé.
+ * geste encore frais. `undefined` : rien n'a été envoyé. `texte` : le texte
+ * stocké mis dans le fichier, capturé au moment de le construire.
  */
-async function faireSauvegarde(): Promise<Issue | undefined> {
+async function faireSauvegarde(): Promise<{ issue: Issue; texte: string | null } | undefined> {
   if (sauvegardeEnCours) return undefined;
   const maintenant = new Date();
   let fichier: File;
+  let texte: string | null;
   try {
-    fichier = fichierDeSauvegarde(donneesStockees(), maintenant);
+    texte = texteStocke();
+    fichier = fichierDeSauvegarde(texte === null ? null : JSON.parse(texte), maintenant);
   } catch {
     alert("Impossible de lire les données à sauvegarder.");
     return undefined;
   }
   sauvegardeEnCours = true;
   try {
-    return await sauvegarder(fichier, maintenant, noterSauvegarde);
+    return { issue: await sauvegarder(fichier, maintenant, noterSauvegarde), texte };
   } finally {
     sauvegardeEnCours = false;
   }
@@ -259,6 +263,8 @@ async function surSauvegarder() {
  */
 function renderParcours(version: number) {
   const nomVoyage = etat.trip ? `« ${esc(etat.trip.name)} »` : "le Voyage actif";
+  // La Sauvegarde compte si son texte est celui des données lues, toujours stockées.
+  const sauvegardeFaite = sauvegardeAJour(texteSauvegardeDuParcours);
   app.innerHTML = `
     <header class="top"><h1>BuddyBudget</h1></header>
     <section class="card stack parcours">
@@ -270,12 +276,12 @@ function renderParcours(version: number) {
         <li class="stack serre">
           <strong>Sauvegarder d'abord</strong>
           <span class="hint">Obligatoire : un fichier des données actuelles, à ranger hors du téléphone.</span>
-          <button class="primary" id="parcours-sauvegarder" ${sauvegardeEnCours || sauvegardeDuParcours ? "disabled" : ""}>Sauvegarder</button>
-          <span class="hint" id="parcours-etat">${sauvegardeDuParcours ? "Sauvegarde faite." : ""}</span>
+          <button class="primary" id="parcours-sauvegarder" ${sauvegardeEnCours || sauvegardeFaite ? "disabled" : ""}>Sauvegarder</button>
+          <span class="hint" id="parcours-etat">${sauvegardeFaite ? "Sauvegarde faite." : ""}</span>
         </li>
         <li class="stack serre">
           <strong>Mettre à jour</strong>
-          <button class="primary" id="mettre-a-jour" ${sauvegardeDuParcours && !sauvegardeEnCours ? "" : "disabled"}>Mettre à jour</button>
+          <button class="primary" id="mettre-a-jour" ${sauvegardeFaite && !sauvegardeEnCours ? "" : "disabled"}>Mettre à jour</button>
         </li>
       </ol>
     </section>
@@ -285,19 +291,24 @@ function renderParcours(version: number) {
     </section>`;
 
   app.querySelector("#parcours-sauvegarder")!.addEventListener("click", async () => {
+    // Données changées ailleurs (événement manqué) : relire d'abord, ne pas sauvegarder un autre état.
+    const quoi = aChangeAilleurs();
+    if (quoi) return surChangement(quoi);
     const promesse = faireSauvegarde();
     app.querySelector<HTMLButtonElement>("#parcours-sauvegarder")!.disabled = sauvegardeEnCours;
-    const issue = await promesse;
-    // Une annulation (feuille de partage fermée) ne compte pas.
-    if (issue === "partage" || issue === "telecharge") sauvegardeDuParcours = true;
+    const resultat = await promesse;
+    const issue = resultat?.issue;
+    // Une annulation (feuille de partage fermée) ne compte pas. Le texte retenu
+    // est celui du fichier : si la v1 a changé pendant le partage, il ne
+    // correspond plus et « Mettre à jour » reste inactif.
+    if (issue === "partage" || issue === "telecharge") texteSauvegardeDuParcours = resultat!.texte;
     render();
     const ligne = app.querySelector("#parcours-etat");
     if (issue === "annule" && ligne) ligne.textContent = "Sauvegarde annulée : rien n'a été envoyé.";
   });
   app.querySelector("#mettre-a-jour")!.addEventListener("click", () => {
-    if (!sauvegardeDuParcours) return;
     try {
-      mettreAJour(etat);
+      mettreAJour(etat, texteSauvegardeDuParcours);
     } catch (e) {
       // Un autre onglet a déjà mis à jour : on passe à ses données, sans les écraser.
       // Ou l'ancienne app a changé la v1 : il faut refaire la Sauvegarde.
@@ -408,7 +419,7 @@ function ouvrirConfirmation(preparation: Extract<Preparation, { ok: true }>, dep
     bouton.disabled = confirmer.disabled = sauvegardeEnCours;
     let issue: Issue | undefined;
     try {
-      issue = await promesse;
+      issue = (await promesse)?.issue;
     } finally {
       bouton.disabled = confirmer.disabled = false;
     }

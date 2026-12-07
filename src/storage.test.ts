@@ -9,6 +9,8 @@ import {
   enregistrer,
   mettreAJour,
   restaurer,
+  sauvegardeAJour,
+  texteStocke,
 } from "./storage";
 
 const V1 = "buddybudget.trip";
@@ -130,7 +132,7 @@ describe("mettreAJour (parcours de migration)", () => {
     const donnees = memoire({ [V1]: brutV1 });
     const c = charger();
     if (!c.ok) throw new Error();
-    mettreAJour(c.etat);
+    mettreAJour(c.etat, texteStocke());
     expect(donnees.get(V1)).toBe(brutV1);
     expect(JSON.parse(donnees.get(DATA)!)).toEqual(c.etat);
     // Le lancement suivant lit la v2, sans parcours.
@@ -141,7 +143,7 @@ describe("mettreAJour (parcours de migration)", () => {
     memoire({ [V1]: JSON.stringify(voyageV1) });
     const c = charger();
     if (!c.ok) throw new Error();
-    mettreAJour(c.etat);
+    mettreAJour(c.etat, texteStocke());
     expect(() => enregistrer(c.etat)).not.toThrow();
   });
 
@@ -149,14 +151,14 @@ describe("mettreAJour (parcours de migration)", () => {
     const donnees = memoire({ [V1]: JSON.stringify(voyageV1) });
     const c = charger();
     if (!c.ok) throw new Error();
-    mettreAJour(c.etat);
+    mettreAJour(c.etat, texteStocke());
     expect(changement(donnees)).toBeUndefined();
   });
 
   it("refusée hors du parcours", () => {
     memoire({ [DATA]: JSON.stringify(etatV2()) });
     charger();
-    expect(() => mettreAJour(etatV2())).toThrow();
+    expect(() => mettreAJour(etatV2(), texteStocke())).toThrow();
   });
 });
 
@@ -291,7 +293,7 @@ describe("concurrence entre onglets", () => {
     const deA = JSON.stringify({ ...etatV2(), version: 2 });
     donnees.set(DATA, deA);
     expect(aChangeAilleurs()).toBe("donnees");
-    expect(() => mettreAJour(b.etat)).toThrow(ConflitEcriture);
+    expect(() => mettreAJour(b.etat, texteStocke())).toThrow(ConflitEcriture);
     expect(donnees.get(DATA)).toBe(deA);
     // B relit : il passe aux données déjà migrées, sans parcours.
     expect(charger()).toEqual({ ok: true, version: 2, etat: etatV2(), parcours: false });
@@ -334,7 +336,7 @@ describe("concurrence entre onglets", () => {
     memoire({ [V1]: JSON.stringify(voyageV1) });
     const c = charger();
     if (!c.ok) throw new Error();
-    mettreAJour(c.etat);
+    mettreAJour(c.etat, texteStocke());
     expect(aChangeAilleurs()).toBeNull();
     expect(() => enregistrer(c.etat)).not.toThrow();
   });
@@ -372,7 +374,7 @@ describe("parcours : la v1 changée par l'ancienne app dans un autre onglet", ()
     expect(aChangeAilleurs()).toBe("v1");
     let erreur: unknown;
     try {
-      mettreAJour(c.etat);
+      mettreAJour(c.etat, texteStocke());
     } catch (e) {
       erreur = e;
     }
@@ -398,16 +400,70 @@ describe("parcours : la v1 changée par l'ancienne app dans un autre onglet", ()
     const c = charger();
     if (!c.ok) throw new Error();
     expect(aChangeAilleurs()).toBeNull();
-    expect(() => mettreAJour(c.etat)).not.toThrow();
+    expect(() => mettreAJour(c.etat, texteStocke())).not.toThrow();
   });
 
   it("après la mise à jour, la v1 n'est plus surveillée (elle n'est plus lue)", () => {
     const donnees = memoire({ [V1]: JSON.stringify(voyageV1) });
     const c = charger();
     if (!c.ok) throw new Error();
-    mettreAJour(c.etat);
+    mettreAJour(c.etat, texteStocke());
     donnees.set(V1, JSON.stringify(avecAchat()));
     expect(aChangeAilleurs()).toBeNull();
     expect(() => enregistrer(c.etat)).not.toThrow();
+  });
+});
+
+describe("parcours : la Sauvegarde exigée est celle des données lues et stockées", () => {
+  it("sans Sauvegarde, « Mettre à jour » est refusé", () => {
+    const donnees = memoire({ [V1]: JSON.stringify(voyageV1) });
+    const c = charger();
+    if (!c.ok) throw new Error();
+    expect(sauvegardeAJour(undefined)).toBe(false);
+    expect(() => mettreAJour(c.etat, undefined)).toThrow(ConflitEcriture);
+    expect(donnees.has(DATA)).toBe(false);
+  });
+
+  it("partage qui finit après un changement de la v1 (relue entre-temps) : refus", () => {
+    const donnees = memoire({ [V1]: JSON.stringify(voyageV1) });
+    charger();
+    const texteDuFichier = texteStocke(); // capturé en construisant le fichier
+    // Pendant le partage : l'ancienne app écrit, l'onglet relit (événement storage).
+    donnees.set(V1, JSON.stringify({ ...voyageV1, initialBudget: 700 }));
+    const relu = charger();
+    if (!relu.ok) throw new Error();
+    // Le partage réussit ensuite : son texte est l'ancien instantané.
+    expect(sauvegardeAJour(texteDuFichier)).toBe(false);
+    let erreur: unknown;
+    try {
+      mettreAJour(relu.etat, texteDuFichier);
+    } catch (e) {
+      erreur = e;
+    }
+    expect(erreur).toBeInstanceOf(ConflitEcriture);
+    expect((erreur as ConflitEcriture).cle).toBe("v1");
+    expect(donnees.has(DATA)).toBe(false);
+    // Une nouvelle Sauvegarde, des données relues, est acceptée.
+    const nouveau = texteStocke();
+    expect(sauvegardeAJour(nouveau)).toBe(true);
+    expect(() => mettreAJour(relu.etat, nouveau)).not.toThrow();
+    expect(JSON.parse(donnees.get(DATA)!).trip.contribution).toBe(700);
+  });
+
+  it("Sauvegarde à jour mais v1 changée avant le clic : refus", () => {
+    const donnees = memoire({ [V1]: JSON.stringify(voyageV1) });
+    const c = charger();
+    if (!c.ok) throw new Error();
+    const texte = texteStocke();
+    expect(sauvegardeAJour(texte)).toBe(true);
+    donnees.set(V1, JSON.stringify({ ...voyageV1, initialBudget: 1 }));
+    expect(sauvegardeAJour(texte)).toBe(false);
+    expect(() => mettreAJour(c.etat, texte)).toThrow(ConflitEcriture);
+  });
+
+  it("hors parcours, aucune Sauvegarde n'est « à jour » pour une mise à jour", () => {
+    memoire({ [DATA]: JSON.stringify(etatV2()) });
+    charger();
+    expect(sauvegardeAJour(texteStocke())).toBe(false);
   });
 });
