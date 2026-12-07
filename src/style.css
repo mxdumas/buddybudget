@@ -192,7 +192,6 @@ button.danger-plein { background: var(--neg); border-color: var(--neg); color: #
 .vide p { margin: 0; }
 
 /* ---------- Budget courant ---------- */
-.entry.transfert, .entry.solde-depart { cursor: default; }
 .entry.solde-depart { font-weight: 600; }
 
 /* ---------- parcours de migration ---------- */

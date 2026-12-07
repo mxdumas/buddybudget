@@ -8,6 +8,7 @@ import { budgetInitial, summarize, toLocal } from "./budget";
 import { htmlBalanceBudget } from "./ecran-budget";
 import { DEVISES_ETRANGERES, LOCAL, type Currency, type EntreeVoyage, type EtatV2, type Voyage } from "./format";
 import { esc } from "./html";
+import { dateSaisie, jourDuChamp } from "./jour";
 import { fetchRate } from "./rates";
 
 export interface ContexteVoyage {
@@ -159,7 +160,7 @@ function renderActif(ctx: ContexteVoyage, t: Voyage) {
       }</p>`;
   }
 
-  const entries = [...t.entries].sort((a, b) => (Date.parse(b.date) || 0) - (Date.parse(a.date) || 0));
+  const entries = [...t.entries].reverse().sort((a, b) => (Date.parse(b.date) || 0) - (Date.parse(a.date) || 0));
   const list = entries.length
     ? entries
         .map((e) => {
@@ -172,7 +173,7 @@ function renderActif(ctx: ContexteVoyage, t: Voyage) {
           <li class="entry ${esc(e.kind)}" data-id="${esc(e.id)}">
             <div>
               <span class="note">${esc(e.note) || (e.kind === "purchase" ? "Achat" : "Recharge")}</span>
-              <span class="hint">${fmtDate(e.date, true)}${esc(source)}</span>
+              <span class="hint">${fmtDate(e.date)}${esc(source)}</span>
             </div>
             <div class="amt">
               <span>${sign} ${money(e.amount, e.currency)}</span>
@@ -264,6 +265,7 @@ function openEntry(ctx: ContexteVoyage, t: Voyage, kind: EntreeVoyage["kind"], e
         <label>Devise<select name="currency">${currencies.map((c) => `<option ${c === cur ? "selected" : ""}>${esc(c)}</option>`).join("")}</select></label>
       </div>
       <label>Note (facultatif)<input type="text" name="note" maxlength="80" value="${esc(existing?.note ?? "")}" /></label>
+      <label>Date<input type="date" name="date" required value="${esc(existing ? jourDuChamp(existing.date) : todayYmd())}" /></label>
       <div class="actions">
         ${existing ? `<button type="button" class="danger" id="del">Supprimer</button>` : ""}
         <button type="button" id="cancel">Annuler</button>
@@ -282,10 +284,18 @@ function openEntry(ctx: ContexteVoyage, t: Voyage, kind: EntreeVoyage["kind"], e
     const f = new FormData(form);
     const amount = parseAmount(f.get("amount"));
     if (!(amount > 0)) return;
+    let date: string;
+    try {
+      // Aujourd'hui par défaut ; un jour inchangé garde l'instant d'origine.
+      date = dateSaisie(String(f.get("date") ?? ""), existing?.date);
+    } catch {
+      return alert("Date invalide.");
+    }
     const data = {
       amount,
       currency: String(f.get("currency")) as Currency,
       note: String(f.get("note") ?? "").trim(),
+      date,
     };
     if (existing) Object.assign(existing, data);
     else
@@ -293,7 +303,6 @@ function openEntry(ctx: ContexteVoyage, t: Voyage, kind: EntreeVoyage["kind"], e
         id: crypto.randomUUID(),
         kind,
         rate: t.rate.value,
-        date: new Date().toISOString(),
         ...data,
         // Une Recharge vient de l'extérieur ; la source « Budget courant » arrive avec BUD.19.
         ...(kind === "topup" ? { source: "exterieur" as const } : {}),

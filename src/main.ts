@@ -23,9 +23,9 @@ import {
   type ErreurChargement,
 } from "./storage";
 import { etatVide, VERSION_COURANTE, type EtatV2 } from "./format";
-import { aDesDonnees } from "./courant";
+import { aDesDonnees, type Transfert } from "./courant";
 import { fmtDate } from "./affichage";
-import { htmlBudget } from "./ecran-budget";
+import { renderBudget } from "./ecran-budget";
 import { renderVoyage } from "./ecran-voyage";
 
 const app = document.querySelector<HTMLElement>("#app")!;
@@ -156,9 +156,29 @@ function renderOnglets() {
   );
 
   const zone = app.querySelector<HTMLElement>("#contenu")!;
-  if (onglet === "budget") zone.innerHTML = htmlBudget(etat);
+  if (onglet === "budget")
+    renderBudget({
+      zone,
+      dialog,
+      etat,
+      appliquer: (nouvel) => {
+        etat = nouvel;
+        persister();
+      },
+      ouvrirVoyage,
+    });
   else if (onglet === "archives") zone.innerHTML = htmlArchives();
   else renderVoyage({ zone, dialog, etat, online, persister: () => persister(), redessiner: render });
+}
+
+/**
+ * « Ouvrir le voyage » d'un Transfert : l'onglet Voyage s'il est actif.
+ * Pour un Voyage archivé, l'onglet Archives (sa fiche arrive avec BUD.17).
+ */
+function ouvrirVoyage(t: Transfert) {
+  onglet = !t.archive && etat.trip?.id === t.voyageId ? "voyage" : "archives";
+  render();
+  window.scrollTo(0, 0);
 }
 
 /** La liste des Voyages archivés ; leur fiche arrive avec BUD.17. */
