@@ -2,7 +2,8 @@
 title: Recharger un Voyage depuis le Budget courant
 labels: [enhancement]
 status: open
-assignee:
+assignee: claude:orchestrateur
+claimed-at: 2026-12-07T15:23:53Z
 blocked-by: [BUD.18]
 from: BUD.09
 ---
