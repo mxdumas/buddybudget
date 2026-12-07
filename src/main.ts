@@ -1,6 +1,6 @@
 import "./style.css";
 import { CURRENCIES, summarize, toLocal, type Currency, type Entry, type Trip } from "./budget";
-import { fetchRate } from "./rates";
+import { fetchRate, rafraichirTaux } from "./rates";
 import { lireAppareil, noterChangement, noterSauvegarde } from "./appareil";
 import { assurerStockagePersistant, etatStockagePersistant, type EtatPersistance } from "./persistance";
 import { fichierDeSauvegarde } from "./sauvegarde";
@@ -63,10 +63,9 @@ function persist() {
 // ---------- taux ----------
 
 async function refreshRate() {
-  if (!trip) return;
   try {
-    const value = await fetchRate(trip.local, trip.foreign);
-    trip.rate = { value, fetchedAt: new Date().toISOString(), manual: false };
+    // Garde contre une Restauration pendant l'attente : `perime` ne touche à rien.
+    if ((await rafraichirTaux(() => trip)) !== "ok") return;
     online = true;
     persist();
   } catch {
@@ -365,7 +364,7 @@ function renderSauvegarde() {
     render();
   });
   app.querySelector("#sauvegarder")!.addEventListener("click", surSauvegarder);
-  app.querySelector("#restaurer-bouton")!.addEventListener("click", () => choisirSauvegarde(false));
+  app.querySelector("#restaurer-bouton")!.addEventListener("click", () => choisirSauvegarde());
   // Attendre la demande du lancement, pour ne pas afficher un état qu'elle va changer.
   demandePersistance.then(etatStockagePersistant).then((etat) => {
     const ligne = app.querySelector("#persistance");
@@ -421,9 +420,9 @@ const TAILLE_MAX = 5_000_000;
 /**
  * Ouvre le sélecteur de fichier, puis montre le résumé ou le refus.
  * Rien ne touche aux données du téléphone avant la confirmation.
- * `depuisErreur` : appelé de l'écran d'erreur de lecture, où l'on ne peut pas sauvegarder.
+ * `depuisErreur` : l'erreur de lecture, si on vient de son écran, où l'on ne peut pas sauvegarder.
  */
-function choisirSauvegarde(depuisErreur: boolean) {
+function choisirSauvegarde(depuisErreur?: ErreurChargement["type"]) {
   surFichierChoisi = async (fichier) => {
     let texte = "";
     try {
@@ -451,12 +450,16 @@ function ouvrirRefus(message: string) {
   dialog.showModal();
 }
 
-function ouvrirConfirmation(preparation: Extract<Preparation, { ok: true }>, depuisErreur: boolean) {
+function ouvrirConfirmation(preparation: Extract<Preparation, { ok: true }>, depuisErreur?: ErreurChargement["type"]) {
   const { etat, resume } = preparation;
   const [date, ...contenu] = lignesDuResume(resume);
   const avertissements = [
     "Toutes les données de l'app seront remplacées par celles de ce fichier, sans fusion.",
-    depuisErreur ? "Les données illisibles de ce téléphone seront remplacées." : "",
+    depuisErreur === "version-trop-recente"
+      ? "Les données de ce téléphone viennent d'une version plus récente de l'app : la bonne voie est de mettre l'app à jour d'abord. Restaurer remplacera ces données plus récentes (l'app en garde une copie sur le téléphone, sous buddybudget.trip.illisible)."
+      : depuisErreur
+        ? "Les données illisibles de ce téléphone seront remplacées (l'app en garde une copie sur le téléphone, sous buddybudget.trip.illisible)."
+        : "",
     !etat && !depuisErreur && trip ? "Le fichier ne contient aucun voyage : le voyage actuel sera effacé." : "",
   ].filter(Boolean);
 
@@ -489,12 +492,16 @@ function ouvrirConfirmation(preparation: Extract<Preparation, { ok: true }>, dep
     const etatSauver = dialog.querySelector("#etat-sauver")!;
     const promesse = faireSauvegarde();
     bouton.disabled = confirmer.disabled = sauvegardeEnCours;
-    const issue = await promesse;
-    confirmer.disabled = false;
+    let issue: Issue | undefined;
+    try {
+      issue = await promesse;
+    } finally {
+      bouton.disabled = confirmer.disabled = false;
+    }
     if (issue === "partage" || issue === "telecharge") {
+      bouton.disabled = true;
       etatSauver.textContent = "Sauvegarde faite.";
     } else {
-      bouton.disabled = false;
       if (issue === "annule") etatSauver.textContent = "Sauvegarde annulée : rien n'a été envoyé.";
     }
   });
@@ -548,7 +555,7 @@ function renderErreur(erreur: ErreurChargement) {
       <p>Vous pouvez aussi remplacer ces données par celles d'un fichier de Sauvegarde.</p>
       <button class="primary" id="restaurer-bouton">Restaurer…</button>
     </div>`;
-  zone.querySelector("#restaurer-bouton")!.addEventListener("click", () => choisirSauvegarde(true));
+  zone.querySelector("#restaurer-bouton")!.addEventListener("click", () => choisirSauvegarde(erreur.type));
 }
 
 // ---------- démarrage ----------

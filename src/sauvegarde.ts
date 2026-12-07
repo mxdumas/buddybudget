@@ -51,7 +51,7 @@ export function fichierDeSauvegarde(data: unknown, maintenant: Date): File {
 
 /**
  * Lit le texte d'un fichier de Sauvegarde : refuse tout ce qui n'est pas une
- * enveloppe de l'app, puis lit `data` jusqu'à la version courante.
+ * enveloppe de l'app (avec une date `savedAt` lisible), puis lit `data` jusqu'à la version courante.
  */
 export function lireSauvegarde(texte: string): LectureSauvegarde {
   let enveloppe: unknown;
@@ -72,6 +72,7 @@ function estEnveloppe(x: unknown): x is Sauvegarde {
     !Array.isArray(x) &&
     (x as Record<string, unknown>).app === APP &&
     typeof (x as Record<string, unknown>).savedAt === "string" &&
+    !Number.isNaN(Date.parse((x as Record<string, unknown>).savedAt as string)) &&
     "data" in x
   );
 }
