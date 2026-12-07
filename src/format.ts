@@ -230,13 +230,19 @@ export function lire(donnee: unknown): Lecture {
   if (!valide) return echec({ type: "version-inconnue" });
   if (!valide(donnee)) return echec({ type: "illisible" });
 
-  let etat = normaliseurs[version] ? normaliseurs[version](donnee) : donnee;
-  for (let v = version; v < VERSION_COURANTE; v++) {
-    const etape = migrations[v](etat);
-    if (!etape.ok) return echec(etape.erreur);
-    etat = etape.etat;
+  // Filet : une normalisation ou une migration qui lève rend la donnée illisible,
+  // au lieu de faire planter le lancement ou la Restauration.
+  try {
+    let etat = normaliseurs[version] ? normaliseurs[version](donnee) : donnee;
+    for (let v = version; v < VERSION_COURANTE; v++) {
+      const etape = migrations[v](etat);
+      if (!etape.ok) return echec(etape.erreur);
+      etat = etape.etat;
+    }
+    return { ok: true, version, etat: etat as EtatCourant };
+  } catch {
+    return echec({ type: "illisible" });
   }
-  return { ok: true, version, etat: etat as EtatCourant };
 }
 
 /** Lit la valeur brute d'une clé du localStorage : `null` quand la clé est absente. */
@@ -267,12 +273,15 @@ export function lireTexte(texte: string | null): Lecture {
 function migrerV1versV2(v1: EtatV1): ReturnType<Migration> {
   if (v1 === null) return { ok: true, etat: etatVide() };
   if (v1.local !== LOCAL) return { ok: false, erreur: { type: "devise-locale" } };
-  // L'instant le plus ancien : celui de la première entrée, ou midi local du départ.
-  let createdAt = instantDuJour(v1.start);
+  // L'instant le plus ancien : celui de la première entrée, ou midi local du
+  // départ. Une date invalide est ignorée ; sans aucune date valide, refus.
+  let plusAncien = instantValide(() => Date.parse(instantDuJour(v1.start)));
   for (const e of v1.entries) {
     const t = Date.parse(e.date);
-    if (t < Date.parse(createdAt)) createdAt = new Date(t).toISOString();
+    if (!Number.isNaN(t) && (Number.isNaN(plusAncien) || t < plusAncien)) plusAncien = t;
   }
+  if (Number.isNaN(plusAncien)) return { ok: false, erreur: { type: "illisible" } };
+  const createdAt = new Date(plusAncien).toISOString();
   const etat: EtatV2 = {
     ...etatVide(),
     trip: {
@@ -289,6 +298,16 @@ function migrerV1versV2(v1: EtatV1): ReturnType<Migration> {
     },
   };
   return { ok: true, etat };
+}
+
+/** Un instant en millisecondes, ou NaN si le calcul lève ou n'aboutit pas. */
+function instantValide(calcul: () => number): number {
+  try {
+    const t = calcul();
+    return Number.isFinite(t) ? t : NaN;
+  } catch {
+    return NaN;
+  }
 }
 
 // ====================================================================

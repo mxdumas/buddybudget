@@ -201,6 +201,28 @@ describe("migration v1 → v2", () => {
     expect((migre(v).trip!.entries[0] as any).extra).toBe("gardé");
   });
 
+  it("un départ invalide ne fait pas planter : la création vient de la plus ancienne entrée valide", () => {
+    const v = { ...copie(voyageReel), start: "not-a-date" };
+    expect(migre(v).trip?.createdAt).toBe("2026-11-02T19:03:44.512Z");
+  });
+
+  it("une date d'entrée invalide est ignorée pour la création, et l'entrée gardée telle quelle", () => {
+    const v = copie(voyageReel) as any;
+    v.entries[0].date = "hier";
+    const etat = migre(v);
+    // Restent l'entrée du 22 nov. et midi local du départ (20 nov.), plus ancien.
+    expect(etat.trip?.createdAt).toBe(instantDuJour("2026-11-20"));
+    expect(etat.trip?.entries[0].date).toBe("hier");
+    expect(migre({ ...v, entries: [v.entries[0]] }).trip?.createdAt).toBe(instantDuJour("2026-11-20"));
+  });
+
+  it("sans aucune date valide (départ ni entrée), refuse proprement comme illisible", () => {
+    const v = { ...copie(voyageReel), start: "not-a-date", entries: [{ ...copie(voyageReel.entries[0]), date: "?" }] };
+    expect(lire(v)).toEqual({ ok: false, erreur: { type: "illisible" } });
+    expect(lire({ ...v, entries: [] })).toEqual({ ok: false, erreur: { type: "illisible" } });
+    expect(lireTexte(JSON.stringify(v))).toEqual({ ok: false, erreur: { type: "illisible" } });
+  });
+
   it("null (aucun Voyage) donne un état v2 vide", () => {
     expect(lire(null)).toEqual({ ok: true, version: 1, etat: etatVide() });
     expect(etatVide()).toEqual({ version: 2, budget: { startBalance: 0, entries: [] }, trip: null, archived: [] });
@@ -341,5 +363,25 @@ describe("lireTexte (valeur brute du localStorage)", () => {
 
   it("refuse un objet avec une version inconnue", () => {
     expect(lireTexte('{"version":"abc"}')).toEqual({ ok: false, erreur: { type: "version-inconnue" } });
+  });
+});
+
+describe("filet : une exception pendant la migration", () => {
+  it("devient un refus « illisible », sans planter", () => {
+    // Une entrée dont la lecture de `date` lève : passe la validation (getter
+    // appelé une fois), puis lève pendant la migration.
+    const v = copie(voyageReel) as any;
+    let appels = 0;
+    Object.defineProperty(v.entries[0], "date", {
+      enumerable: true,
+      get() {
+        if (appels++ > 0) throw new RangeError("date abîmée");
+        return "2026-11-02T19:03:44.512Z";
+      },
+    });
+    let lecture: unknown;
+    expect(() => (lecture = lire(v))).not.toThrow();
+    expect(appels).toBeGreaterThan(1); // la migration a bien rencontré l'exception
+    expect(lecture).toEqual({ ok: false, erreur: { type: "illisible" } });
   });
 });
