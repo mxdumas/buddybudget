@@ -1,7 +1,7 @@
 ---
 title: Restaurer une Sauvegarde
 labels: [enhancement]
-status: open
+status: closed
 assignee: claude:orchestrateur
 claimed-at: 2026-12-07T13:33:39Z
 blocked-by: [BUD.10, BUD.11]
