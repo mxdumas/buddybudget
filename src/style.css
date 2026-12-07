@@ -118,3 +118,9 @@ dialog {
   width: min(480px, calc(100vw - 32px));
 }
 dialog::backdrop { background: rgb(0 0 0 / 0.45); }
+
+.serre { gap: 4px; }
+.resume { display: flex; flex-direction: column; gap: 6px; }
+.resume ul { margin: 0; padding-left: 1.2em; }
+.avertissement { margin: 0; color: var(--neg); font-size: 0.9rem; }
+button.danger-plein { background: var(--neg); border-color: var(--neg); color: #fff; }

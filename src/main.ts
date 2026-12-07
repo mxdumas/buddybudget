@@ -1,11 +1,13 @@
 import "./style.css";
 import { CURRENCIES, summarize, toLocal, type Currency, type Entry, type Trip } from "./budget";
 import { fetchRate } from "./rates";
-import { lireAppareil, noterSauvegarde } from "./appareil";
+import { lireAppareil, noterChangement, noterSauvegarde } from "./appareil";
 import { assurerStockagePersistant, etatStockagePersistant, type EtatPersistance } from "./persistance";
 import { fichierDeSauvegarde } from "./sauvegarde";
+import { type Issue } from "./partage";
+import { lignesDuResume, preparerRestauration, type Preparation } from "./restauration";
 import { sauvegarder } from "./sauvegarder";
-import { donneesStockees, loadTrip, saveTrip, type ErreurChargement } from "./storage";
+import { donneesStockees, loadTrip, restaurer, saveTrip, type ErreurChargement } from "./storage";
 
 const app = document.querySelector<HTMLElement>("#app")!;
 const dialog = document.querySelector<HTMLDialogElement>("#dialog")!;
@@ -16,6 +18,8 @@ let online = navigator.onLine;
 /** L'écran ⚙ se superpose à l'écran du Voyage (ou de démarrage) jusqu'au retour. */
 let ecran: "voyage" | "sauvegarde" = "voyage";
 let sauvegardeEnCours = false;
+/** L'app normale a démarré : faux tant que l'écran d'erreur de lecture est affiché. */
+let demarree = false;
 
 // ---------- utilitaires ----------
 
@@ -349,7 +353,11 @@ function renderSauvegarde() {
           : "jamais"
       }</p>
     </section>
-    <!-- BUD.12 : Restaurer -->
+    <section class="card stack">
+      <h2>Restaurer</h2>
+      <p>Remplace toutes les données de l'app par celles d'un fichier de Sauvegarde.</p>
+      <button id="restaurer-bouton">Restaurer…</button>
+    </section>
     <p class="hint" id="persistance">Stockage persistant : …</p>`;
 
   app.querySelector("#retour")!.addEventListener("click", () => {
@@ -357,6 +365,7 @@ function renderSauvegarde() {
     render();
   });
   app.querySelector("#sauvegarder")!.addEventListener("click", surSauvegarder);
+  app.querySelector("#restaurer-bouton")!.addEventListener("click", () => choisirSauvegarde(false));
   // Attendre la demande du lancement, pour ne pas afficher un état qu'elle va changer.
   demandePersistance.then(etatStockagePersistant).then((etat) => {
     const ligne = app.querySelector("#persistance");
@@ -364,25 +373,147 @@ function renderSauvegarde() {
   });
 }
 
-async function surSauvegarder() {
-  if (sauvegardeEnCours) return;
-  // Tout se prépare sans attendre : le partage exige le geste du parent encore frais.
+/**
+ * Le geste Sauvegarder, de l'écran ⚙ comme de la confirmation de Restauration.
+ * À appeler directement dans le geste du parent : tout se prépare sans attendre,
+ * car le partage exige le geste encore frais. `undefined` : rien n'a été envoyé.
+ */
+async function faireSauvegarde(): Promise<Issue | undefined> {
+  if (sauvegardeEnCours) return undefined;
   const maintenant = new Date();
   let fichier: File;
   try {
     fichier = fichierDeSauvegarde(donneesStockees(), maintenant);
   } catch {
     alert("Impossible de lire les données à sauvegarder.");
-    return;
+    return undefined;
   }
   sauvegardeEnCours = true;
-  app.querySelector<HTMLButtonElement>("#sauvegarder")!.disabled = true;
   try {
-    await sauvegarder(fichier, maintenant, noterSauvegarde);
+    return await sauvegarder(fichier, maintenant, noterSauvegarde);
   } finally {
     sauvegardeEnCours = false;
-    render();
   }
+}
+
+async function surSauvegarder() {
+  const promesse = faireSauvegarde();
+  app.querySelector<HTMLButtonElement>("#sauvegarder")!.disabled = sauvegardeEnCours;
+  await promesse;
+  render();
+}
+
+// ---------- Restauration ----------
+
+/** Un seul sélecteur, sans filtre d'extension : une Sauvegarde se reconnaît à son contenu (.txt comme .json). */
+const selecteur = Object.assign(document.createElement("input"), { type: "file", hidden: true });
+document.body.append(selecteur);
+let surFichierChoisi: (fichier: File) => void = () => {};
+selecteur.addEventListener("change", () => {
+  const fichier = selecteur.files?.[0];
+  selecteur.value = ""; // pour pouvoir rechoisir le même fichier
+  if (fichier) surFichierChoisi(fichier);
+});
+
+/** Une Sauvegarde fait quelques Ko ; au-delà, ce n'en est pas une. */
+const TAILLE_MAX = 5_000_000;
+
+/**
+ * Ouvre le sélecteur de fichier, puis montre le résumé ou le refus.
+ * Rien ne touche aux données du téléphone avant la confirmation.
+ * `depuisErreur` : appelé de l'écran d'erreur de lecture, où l'on ne peut pas sauvegarder.
+ */
+function choisirSauvegarde(depuisErreur: boolean) {
+  surFichierChoisi = async (fichier) => {
+    let texte = "";
+    try {
+      if (fichier.size <= TAILLE_MAX) texte = await fichier.text();
+    } catch {
+      ouvrirRefus("Impossible de lire ce fichier.");
+      return;
+    }
+    const preparation = preparerRestauration(texte);
+    if (preparation.ok) ouvrirConfirmation(preparation, depuisErreur);
+    else ouvrirRefus(preparation.message);
+  };
+  selecteur.click();
+}
+
+function ouvrirRefus(message: string) {
+  dialog.innerHTML = `
+    <div class="stack">
+      <h2>Restauration impossible</h2>
+      <p>${esc(message)}</p>
+      <p class="hint">Rien n'a été changé.</p>
+      <div class="actions"><button class="primary" id="ok">OK</button></div>
+    </div>`;
+  dialog.querySelector("#ok")!.addEventListener("click", () => dialog.close());
+  dialog.showModal();
+}
+
+function ouvrirConfirmation(preparation: Extract<Preparation, { ok: true }>, depuisErreur: boolean) {
+  const { etat, resume } = preparation;
+  const [date, ...contenu] = lignesDuResume(resume);
+  const avertissements = [
+    "Toutes les données de l'app seront remplacées par celles de ce fichier, sans fusion.",
+    depuisErreur ? "Les données illisibles de ce téléphone seront remplacées." : "",
+    !etat && !depuisErreur && trip ? "Le fichier ne contient aucun voyage : le voyage actuel sera effacé." : "",
+  ].filter(Boolean);
+
+  dialog.innerHTML = `
+    <div class="stack">
+      <h2>Restaurer cette Sauvegarde ?</h2>
+      <div class="resume">
+        <strong>${esc(date)}</strong>
+        <ul>${contenu.map((l) => `<li>${esc(l)}</li>`).join("")}</ul>
+      </div>
+      ${avertissements.map((a) => `<p class="avertissement">${esc(a)}</p>`).join("")}
+      ${
+        depuisErreur
+          ? ""
+          : `<div class="stack serre">
+              <button id="sauver-avant">Sauvegarder d'abord</button>
+              <span class="hint" id="etat-sauver">Facultatif : une Sauvegarde des données actuelles.</span>
+            </div>`
+      }
+      <div class="actions">
+        <button id="annuler">Annuler</button>
+        <button class="primary danger-plein" id="confirmer">Restaurer</button>
+      </div>
+    </div>`;
+
+  const confirmer = dialog.querySelector<HTMLButtonElement>("#confirmer")!;
+  dialog.querySelector("#annuler")!.addEventListener("click", () => dialog.close());
+  dialog.querySelector("#sauver-avant")?.addEventListener("click", async (e) => {
+    const bouton = e.currentTarget as HTMLButtonElement;
+    const etatSauver = dialog.querySelector("#etat-sauver")!;
+    const promesse = faireSauvegarde();
+    bouton.disabled = confirmer.disabled = sauvegardeEnCours;
+    const issue = await promesse;
+    confirmer.disabled = false;
+    if (issue === "partage" || issue === "telecharge") {
+      etatSauver.textContent = "Sauvegarde faite.";
+    } else {
+      bouton.disabled = false;
+      if (issue === "annule") etatSauver.textContent = "Sauvegarde annulée : rien n'a été envoyé.";
+    }
+  });
+  confirmer.addEventListener("click", () => {
+    try {
+      restaurer(etat);
+    } catch {
+      dialog.close();
+      ouvrirRefus("L'écriture a échoué : la Restauration n'a pas eu lieu.");
+      return;
+    }
+    noterChangement(new Date());
+    trip = etat;
+    ecran = "voyage";
+    dialog.close();
+    if (demarree) render();
+    else demarrer();
+  });
+  dialog.showModal();
 }
 
 // ---------- écran d'erreur de lecture ----------
@@ -407,8 +538,17 @@ function renderErreur(erreur: ErreurChargement) {
           ? "L'app n'a rien écrit. Fermez-la complètement puis rouvrez-la."
           : "L'app n'y a pas touché : elles sont toujours là, telles quelles."
       } N'effacez pas les données de l'app et ne la désinstallez pas.</p>
-      <div id="restaurer"><!-- BUD.12 : bouton Restaurer --></div>
+      <div id="restaurer"></div>
     </section>`;
+  // Restaurer suppose de pouvoir écrire : inutile si le stockage est inaccessible.
+  if (erreur.type === "stockage-inaccessible") return;
+  const zone = app.querySelector("#restaurer")!;
+  zone.innerHTML = `
+    <div class="stack">
+      <p>Vous pouvez aussi remplacer ces données par celles d'un fichier de Sauvegarde.</p>
+      <button class="primary" id="restaurer-bouton">Restaurer…</button>
+    </div>`;
+  zone.querySelector("#restaurer-bouton")!.addEventListener("click", () => choisirSauvegarde(true));
 }
 
 // ---------- démarrage ----------
@@ -422,7 +562,9 @@ function render() {
 // Sans invite, à chaque lancement, même sur l'écran d'erreur : protège ce qui est stocké.
 const demandePersistance = assurerStockagePersistant();
 
-if (lecture.ok) {
+/** L'app normale : au lancement si la lecture a réussi, ou après une Restauration depuis l'écran d'erreur. */
+function demarrer() {
+  demarree = true;
   render();
   refreshRate();
   window.addEventListener("online", refreshRate);
@@ -432,6 +574,10 @@ if (lecture.ok) {
       refreshRate();
     }
   });
+}
+
+if (lecture.ok) {
+  demarrer();
 } else {
   // Rien d'autre ne démarre : aucune écriture possible sur des données qu'on ne sait pas lire.
   renderErreur(lecture.erreur);
