@@ -2,7 +2,8 @@
 title: Terminer un Voyage et renvoyer sa Balance
 labels: [enhancement]
 status: open
-assignee:
+assignee: claude:orchestrateur
+claimed-at: 2026-12-07T14:53:45Z
 blocked-by: [BUD.15]
 from: BUD.09
 ---
