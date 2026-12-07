@@ -7,8 +7,14 @@ import type { Currency } from "./format";
 
 export const todayYmd = () => jourLocal(new Date());
 
+/**
+ * Un montant arrondi au centime par Intl. `signDisplay: "negative"` : le signe
+ * moins ne s'affiche que si le montant arrondi est négatif ; −0,004 $ (ou −0)
+ * s'affiche 0,00 $, jamais « −0,00 $ ». Pour la couleur rouge, tester
+ * `auCentime(n) < 0` (operations.ts), qui suit le même arrondi.
+ */
 export const money = (n: number, c: Currency) =>
-  esc(new Intl.NumberFormat("fr-CA", { style: "currency", currency: c }).format(n));
+  esc(new Intl.NumberFormat("fr-CA", { style: "currency", currency: c, signDisplay: "negative" }).format(n));
 
 /** Une date AAAA-MM-JJ (lue à midi local) ou ISO 8601. */
 export const fmtDate = (iso: string, withTime = false) =>

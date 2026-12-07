@@ -215,3 +215,27 @@ button.danger-plein { background: var(--neg); border-color: var(--neg); color: #
 label.option { flex-direction: row; align-items: flex-start; gap: 10px; color: var(--ink); font-size: 0.95rem; padding: 6px 0; cursor: pointer; }
 label.option input { width: auto; margin-top: 3px; }
 label.option input:focus { outline-offset: 2px; }
+
+/* Archives : liste et fiche en lecture seule */
+.titre-onglet { margin: 0; font-size: 1.1rem; }
+#retour-archives { align-self: flex-start; }
+.archives .amt .neg { color: var(--neg); }
+.entry.fige { cursor: default; }
+.bandeau-archive {
+  margin: 0;
+  padding: 8px 12px;
+  border: 1px dashed var(--line);
+  border-radius: 10px;
+  color: var(--muted);
+  font-size: 0.85rem;
+  text-align: center;
+}
+.bilan dl { margin: 0; display: flex; flex-direction: column; gap: 6px; }
+.bilan dl > div { display: flex; justify-content: space-between; gap: 12px; }
+.bilan dt { color: var(--muted); }
+.bilan dd { margin: 0; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.bilan .detail { font-size: 0.8rem; padding-left: 12px; }
+.bilan .total { border-top: 1px solid var(--line); padding-top: 8px; font-weight: 700; font-size: 1.1rem; }
+.bilan .total dt { color: var(--ink); }
+.bilan .total.neg dd { color: var(--neg); }
+.bilan .sort { margin: 10px 0 0; }

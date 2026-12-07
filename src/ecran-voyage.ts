@@ -12,6 +12,7 @@ import { esc } from "./html";
 import { dateSaisie, jourDuChamp } from "./jour";
 import {
   ajouterEntreeVoyage,
+  auCentime,
   balanceDeFin,
   modifierEntreeVoyage,
   supprimerEntreeVoyage,
@@ -151,7 +152,8 @@ function renderActif(ctx: ContexteVoyage, t: Voyage) {
   const s = summarize(t, todayYmd());
   const rate = t.rate.value;
   const both = (local: number) => `${money(local * rate, t.foreign)} <small>${money(local, LOCAL)}</small>`;
-  const neg = s.balanceLocal < 0;
+  // Rouge seulement si la Balance affichée est négative (−0,004 $ s'affiche 0,00 $).
+  const neg = auCentime(s.balanceLocal) < 0;
 
   let perDay = "";
   if (s.phase === "after") {

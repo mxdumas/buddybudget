@@ -12,7 +12,13 @@ import { balanceBudget, lignesBudget, type LigneBudget, type Mouvement, type Tra
 import { LOCAL, type EntreeBudget, type EtatV2 } from "./format";
 import { esc } from "./html";
 import { dateSaisie, jourDuChamp } from "./jour";
-import { ajouterEntreeBudget, modifierEntreeBudget, modifierSoldeDepart, supprimerEntreeBudget } from "./operations";
+import {
+  ajouterEntreeBudget,
+  auCentime,
+  modifierEntreeBudget,
+  modifierSoldeDepart,
+  supprimerEntreeBudget,
+} from "./operations";
 
 export interface ContexteBudget {
   zone: HTMLElement;
@@ -60,7 +66,7 @@ function ligne(l: LigneBudget, i: number): string {
 export function htmlBalanceBudget(etat: EtatV2, titre = "Balance"): string {
   const balance = balanceBudget(etat);
   return `
-    <section class="card balance ${balance < 0 ? "neg" : ""}">
+    <section class="card balance ${auCentime(balance) < 0 ? "neg" : ""}">
       <span class="label">${esc(titre)}</span>
       <div class="big">${money(balance, LOCAL)}</div>
     </section>`;
