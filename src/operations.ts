@@ -89,6 +89,11 @@ export interface SaisieCreation extends Financement {
   maintenant: Date;
 }
 
+function verifierTaux(value: number): number {
+  if (!(Number.isFinite(value) && value > 0)) throw new Error("Le taux doit être plus grand que zéro.");
+  return value;
+}
+
 function verifierNom(nom: string): string {
   const n = nom.trim();
   if (!n) throw new Error("Le nom du voyage est obligatoire.");
@@ -125,7 +130,7 @@ export function creerVoyage(etat: EtatV2, s: SaisieCreation): EtatV2 {
   if (!estJour(s.end)) throw new Error("Date de retour invalide.");
   if (s.end < s.start) throw new Error("La date de retour doit être le jour du départ ou après.");
   if (!(DEVISES_ETRANGERES as readonly string[]).includes(s.foreign)) throw new Error(`Devise étrangère invalide : ${s.foreign}`);
-  if (!(Number.isFinite(s.rate.value) && s.rate.value > 0)) throw new Error("Le taux doit être plus grand que zéro.");
+  verifierTaux(s.rate.value);
   const { prelevement, apport } = verifierFinancement(s);
   if (Number.isNaN(s.maintenant.getTime())) throw new Error("Date de création illisible.");
   const maintenant = s.maintenant.toISOString();
@@ -159,6 +164,17 @@ export function modifierFinancement(etat: EtatV2, financement: Financement): Eta
 export function renommerVoyage(etat: EtatV2, nom: string): EtatV2 {
   const t = voyageActif(etat);
   return { ...etat, trip: { ...t, name: verifierNom(nom) } };
+}
+
+/**
+ * Le Taux courant du Voyage actif, saisi (`manual`) ou récupéré à la demande
+ * du parent, daté de `maintenant`. Les entrées déjà saisies gardent leur Taux.
+ */
+export function modifierTaux(etat: EtatV2, taux: { value: number; manual: boolean; maintenant: Date }): EtatV2 {
+  const t = voyageActif(etat);
+  const value = verifierTaux(taux.value);
+  if (Number.isNaN(taux.maintenant.getTime())) throw new Error("Date du taux illisible.");
+  return { ...etat, trip: { ...t, rate: { value, fetchedAt: taux.maintenant.toISOString(), manual: taux.manual } } };
 }
 
 // ---------- Achats et Recharges du Voyage actif ----------

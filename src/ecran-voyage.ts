@@ -22,6 +22,7 @@ import {
   creerVoyage,
   modifierEntreeVoyage,
   modifierFinancement,
+  modifierTaux,
   renommerVoyage,
   supprimerEntreeVoyage,
   terminerVoyage,
@@ -35,8 +36,6 @@ export interface ContexteVoyage {
   dialog: HTMLDialogElement;
   etat: EtatV2;
   online: boolean;
-  /** Écrit l'état (déjà modifié) et redessine. */
-  persister: () => void;
   /** Écrit un nouvel état (rendu par `operations.ts`) et redessine. */
   appliquer: (nouvel: EtatV2) => void;
   /** Redessine sans écrire. */
@@ -48,8 +47,24 @@ export interface ContexteVoyage {
 /** Le formulaire de création est ouvert (état d'écran, jamais stocké). */
 let creationOuverte = false;
 
+/**
+ * Brouillon du formulaire de création, en mémoire seulement : un nouveau rendu
+ * (retour sur l'onglet, Taux récupéré en fond…) le réinjecte au lieu d'effacer
+ * la saisie. Effacé à la création réussie, à l'annulation, ou quand un Voyage
+ * est actif.
+ */
+interface Brouillon {
+  champs: Record<string, string>;
+  /** Le Taux affiché vient de la récupération (sinon, saisi ou vide). */
+  recupere: boolean;
+  /** Le parent a tapé le Taux : aucune réponse en cours ne l'écrase. */
+  saisiMain: boolean;
+}
+let brouillon: Brouillon | null = null;
+
 export function renderVoyage(ctx: ContexteVoyage): void {
   const t = ctx.etat.trip;
+  if (t) brouillon = null;
   if (t) renderActif(ctx, t);
   else if (creationOuverte) renderCreation(ctx);
   else renderVide(ctx);
@@ -129,7 +144,7 @@ function renderCreation(ctx: ContexteVoyage) {
       <label>Devise étrangère<select name="foreign">${options}</select></label>
       ${htmlFinancement(ctx.etat, { prelevement: 0, apport: 0 })}
       <label><span>Taux : 1 ${esc(LOCAL)} = ? <span id="rate-to">${esc(DEVISES_ETRANGERES[0])}</span></span>
-        <input type="number" name="rate" inputmode="decimal" step="any" min="0" required />
+        <input type="number" name="rate" inputmode="decimal" step="any" required />
       </label>
       <p class="hint" id="rate-hint">Récupération du taux…</p>
       <div class="actions">
@@ -142,30 +157,69 @@ function renderCreation(ctx: ContexteVoyage) {
   const foreign = form.elements.namedItem("foreign") as HTMLSelectElement;
   const rate = form.elements.namedItem("rate") as HTMLInputElement;
   const hint = form.querySelector("#rate-hint")!;
-  let fetched = false;
+  let recupere = false;
+  let saisiMain = false;
+  /** Jeton de la dernière demande de Taux : une réponse périmée ne s'applique pas. */
+  let jeton = 0;
+
+  const sauverBrouillon = () => {
+    if (!form.isConnected) return; // ancien formulaire, remplacé par un nouveau rendu
+    const champs: Record<string, string> = {};
+    for (const [k, v] of new FormData(form)) champs[k] = String(v);
+    brouillon = { champs, recupere, saisiMain };
+  };
+
+  // Réinjecte le brouillon avant de brancher le calcul en direct.
+  if (brouillon) {
+    for (const [k, v] of Object.entries(brouillon.champs)) {
+      const el = form.elements.namedItem(k);
+      if (el instanceof HTMLInputElement || el instanceof HTMLSelectElement) el.value = v;
+    }
+    ({ recupere, saisiMain } = brouillon);
+  }
   brancherFinancement(ctx.etat, form);
 
+  const montrerDevise = () => (form.querySelector("#rate-to")!.textContent = foreign.value);
+  /** Nouvelle devise : le Taux de l'ancienne ne vaut plus. Champ vidé (`required` bloque la création) puis récupéré. */
   const updateRate = async () => {
     const devise = foreign.value as Currency;
-    form.querySelector("#rate-to")!.textContent = devise;
+    const mien = ++jeton;
+    montrerDevise();
+    rate.value = "";
+    recupere = false;
+    saisiMain = false;
+    sauverBrouillon();
     hint.textContent = "Récupération du taux…";
     try {
       const v = await fetchRate(LOCAL, devise);
-      if (foreign.value !== devise) return; // la devise a changé pendant l'attente
+      if (mien !== jeton || saisiMain || !form.isConnected) return; // périmée, ou le parent a tapé
       rate.value = String(v);
-      fetched = true;
+      recupere = true;
       hint.textContent = "Taux du jour récupéré. Tu peux le modifier.";
     } catch {
-      fetched = false;
+      if (mien !== jeton || saisiMain || !form.isConnected) return;
+      recupere = false;
       hint.textContent = "Pas de réseau : saisis le taux à la main.";
     }
+    sauverBrouillon();
   };
   foreign.addEventListener("change", updateRate);
-  rate.addEventListener("input", () => (fetched = false));
-  updateRate();
+  rate.addEventListener("input", () => {
+    recupere = false;
+    saisiMain = true;
+    hint.textContent = "Taux saisi à la main.";
+  });
+  form.addEventListener("input", sauverBrouillon);
+  form.addEventListener("change", sauverBrouillon);
+
+  montrerDevise();
+  if (saisiMain) hint.textContent = "Taux saisi à la main.";
+  else if (recupere && rate.value) hint.textContent = "Taux du jour récupéré. Tu peux le modifier.";
+  else updateRate();
 
   form.querySelector("#annuler-creation")!.addEventListener("click", () => {
     creationOuverte = false;
+    brouillon = null;
     ctx.redessiner();
   });
   form.addEventListener("submit", (e) => {
@@ -180,7 +234,7 @@ function renderCreation(ctx: ContexteVoyage) {
         end: String(f.get("end") ?? ""),
         foreign: foreign.value as Currency,
         ...lireFinancement(form),
-        rate: { value: parseAmount(f.get("rate")), manual: !fetched },
+        rate: { value: parseAmount(f.get("rate")), manual: !recupere },
         maintenant: new Date(),
       });
     } catch (err) {
@@ -188,6 +242,7 @@ function renderCreation(ctx: ContexteVoyage) {
       return;
     }
     creationOuverte = false;
+    brouillon = null;
     ctx.appliquer(nouvel);
   });
 }
@@ -420,10 +475,10 @@ function tenter(ctx: ContexteVoyage, operation: () => EtatV2): void {
 function openRate(ctx: ContexteVoyage, t: Voyage) {
   const { dialog } = ctx;
   dialog.innerHTML = `
-    <form method="dialog" class="stack">
+    <form class="stack" id="form-taux">
       <h2>Taux de change</h2>
       <label>1 ${esc(LOCAL)} = ? ${esc(t.foreign)}
-        <input type="number" name="rate" inputmode="decimal" step="any" min="0" required value="${esc(t.rate.value)}" />
+        <input type="number" name="rate" inputmode="decimal" step="any" required value="${esc(t.rate.value)}" />
       </label>
       <p class="hint">Le nouveau taux s'applique aux prochaines entrées. Les entrées déjà saisies gardent leur taux.</p>
       <div class="actions">
@@ -432,21 +487,23 @@ function openRate(ctx: ContexteVoyage, t: Voyage) {
         <button class="primary" type="submit">Enregistrer</button>
       </div>
     </form>`;
-  const form = dialog.querySelector("form")!;
+  const form = dialog.querySelector<HTMLFormElement>("#form-taux")!;
   const input = form.elements.namedItem("rate") as HTMLInputElement;
+  /** La valeur du champ vient de « Récupérer » et n'a pas été retouchée : `manual: false`. */
+  let recupere = false;
+  input.addEventListener("input", () => (recupere = false));
   dialog.querySelector("#cancel")!.addEventListener("click", () => dialog.close());
   dialog.querySelector("#fetch")!.addEventListener("click", async () => {
     try {
       input.value = String(await fetchRate(LOCAL, t.foreign));
+      recupere = true;
     } catch {
       alert("Pas de réseau.");
     }
   });
-  form.addEventListener("submit", () => {
-    const value = parseAmount(input.value);
-    if (!(value > 0)) return;
-    t.rate = { value, fetchedAt: new Date().toISOString(), manual: true };
-    ctx.persister();
+  form.addEventListener("submit", (ev) => {
+    ev.preventDefault();
+    tenter(ctx, () => modifierTaux(ctx.etat, { value: parseAmount(input.value), manual: !recupere, maintenant: new Date() }));
   });
   dialog.showModal();
 }

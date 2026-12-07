@@ -9,6 +9,7 @@ import {
   ajouterEntreeVoyage,
   creerVoyage,
   modifierFinancement,
+  modifierTaux,
   renommerVoyage,
   terminerVoyage,
   type SaisieCreation,
@@ -254,5 +255,40 @@ describe("avertissement de prélèvement excessif", () => {
     expect(balanceApresPrelevement(e, 80)).toBe(-20);
     // Ce que calcule l'avertissement est bien la Balance qui en résultera.
     expect(balanceBudget(modifierFinancement(e, { prelevement: 80, apport: 100 }))).toBe(-20);
+  });
+});
+
+describe("modifierTaux", () => {
+  const cree = () => creerVoyage(base(), saisie());
+  const PLUS_TARD = new Date("2026-12-09T10:00:00.000Z");
+
+  it("change le Taux courant (valeur, date, à la main ou non), sans toucher l'état reçu ni les entrées", () => {
+    const avec = ajouterEntreeVoyage(cree(), {
+      id: "e",
+      kind: "purchase",
+      amount: 33,
+      currency: "EUR",
+      note: "",
+      date: "2027-03-02T17:00:00.000Z",
+    });
+    const copie = figer(avec);
+    const apres = modifierTaux(avec, { value: 0.7, manual: true, maintenant: PLUS_TARD });
+    expect(avec).toEqual(copie);
+    expect(apres.trip).toEqual({
+      ...avec.trip,
+      rate: { value: 0.7, fetchedAt: PLUS_TARD.toISOString(), manual: true },
+    });
+    expect(apres.trip!.entries).toBe(avec.trip!.entries);
+    expect(apres.trip!.entries[0].rate).toBe(0.66);
+    expect(modifierTaux(avec, { value: 0.71, manual: false, maintenant: PLUS_TARD }).trip!.rate.manual).toBe(false);
+  });
+
+  it.each([0, -0.5, Number.NaN, Number.POSITIVE_INFINITY])("refuse un Taux %s", (value) => {
+    expect(() => modifierTaux(cree(), { value, manual: true, maintenant: PLUS_TARD })).toThrow(/taux/i);
+  });
+
+  it("refuse une date illisible ou l'absence de Voyage actif", () => {
+    expect(() => modifierTaux(cree(), { value: 1, manual: true, maintenant: new Date("x") })).toThrow(/date/i);
+    expect(() => modifierTaux(base(), { value: 1, manual: true, maintenant: PLUS_TARD })).toThrow(/Aucun Voyage/);
   });
 });

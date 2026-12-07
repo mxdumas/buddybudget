@@ -29,7 +29,9 @@ Choix notables :
 - Un retour le jour du départ est permis (Voyage d'un jour). Les dates passent par `estJour`, maintenant exporté de jour.ts.
 - Le Transfert « Prélèvement » reste dérivé de `withdrawal` à `createdAt`. Modifier le financement ne touche jamais `createdAt` : un prélèvement remis à 0 puis relevé réapparaît à sa date d'origine.
 - La « Balance disponible » (création et Modifier) est la Balance du Budget courant sans le prélèvement du Voyage actif. L'avertissement donne la Balance qui en résultera dès qu'elle passe sous 0 après arrondi, sans bloquer.
-- Le renommage passe par l'opération pure, avec un dialogue qui fait `preventDefault()` et ne se ferme qu'en cas de succès. Le dialogue du Taux garde son ancienne écriture directe : il sort du périmètre de ce Ticket.
+- Le renommage et le Taux passent par des opérations pures (`renommerVoyage`, `modifierTaux`). Leurs dialogues font `preventDefault()`, ne se ferment qu'en cas de succès et affichent une alerte en cas de refus (Taux ≤ 0 compris). Dans le dialogue du Taux, « Récupérer » puis « Enregistrer » donne `manual: false` ; une frappe repasse à `manual: true`.
+- Taux à la création : changer de devise vide le champ, et `required` bloque la création jusqu'à la réponse ou une saisie manuelle. Un jeton de requête et le drapeau `saisiMain` empêchent une réponse périmée, ou arrivée après une frappe, d'écraser le Taux. Les champs de Taux ont `step="any"` sans `min`.
+- Un brouillon du formulaire de création reste en mémoire du module : un nouveau rendu, par exemple au retour sur l'onglet, le réinjecte. Il est effacé à la création réussie, à l'annulation ou dès qu'un Voyage est actif.
 - Le format de stockage ne change pas.
 
 ## Comments
