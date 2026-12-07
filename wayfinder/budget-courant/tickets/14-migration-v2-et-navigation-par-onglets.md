@@ -1,7 +1,7 @@
 ---
 title: Migration v2 et navigation par onglets
 labels: [enhancement]
-status: open
+status: closed
 assignee: claude:orchestrateur
 claimed-at: 2026-12-07T14:01:16Z
 blocked-by: [BUD.11, BUD.12, BUD.13]
