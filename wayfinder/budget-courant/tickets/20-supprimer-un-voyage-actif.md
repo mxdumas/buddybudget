@@ -2,7 +2,8 @@
 title: Supprimer un Voyage actif
 labels: [enhancement]
 status: open
-assignee:
+assignee: claude:orchestrateur
+claimed-at: 2026-12-07T15:38:59Z
 blocked-by: [BUD.18]
 from: BUD.09
 ---
