@@ -2,13 +2,14 @@
 // efface des données (Restauration, suppression du Voyage actif). Le geste est
 // celui de l'écran ⚙ : il est passé par l'appelant.
 
+import { esc } from "./html";
 import { type Issue } from "./partage";
 
 /** Le bouton et sa ligne d'état, à placer dans la confirmation. */
 export const htmlSauverAvant = (detail: string): string => `
   <div class="stack serre">
     <button type="button" id="sauver-avant">Sauvegarder d'abord</button>
-    <span class="hint" id="etat-sauver">${detail}</span>
+    <span class="hint" id="etat-sauver">${esc(detail)}</span>
   </div>`;
 
 /**

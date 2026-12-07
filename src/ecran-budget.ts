@@ -28,9 +28,10 @@ export interface ContexteBudget {
   etat: EtatV2;
   /**
    * Calcule l'opération sur l'état courant, ferme le dialogue, écrit et
-   * redessine. Une saisie refusée lève son erreur : rien n'est écrit.
+   * redessine. Une saisie refusée lève son erreur : rien n'est écrit. Rend
+   * vrai si l'écriture a réussi.
    */
-  appliquer: (operation: Operation) => void;
+  appliquer: (operation: Operation) => boolean;
   /** « Ouvrir le voyage » d'un Transfert. */
   ouvrirVoyage: (t: Transfert) => void;
 }

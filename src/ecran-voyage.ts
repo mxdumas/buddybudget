@@ -60,9 +60,10 @@ export interface ContexteVoyage {
   online: boolean;
   /**
    * Calcule l'opération sur l'état courant, ferme le dialogue, écrit et
-   * redessine. Une saisie refusée lève son erreur : rien n'est écrit.
+   * redessine. Une saisie refusée lève son erreur : rien n'est écrit. Rend
+   * vrai si l'écriture a réussi.
    */
-  appliquer: (operation: Operation) => void;
+  appliquer: (operation: Operation) => boolean;
   /** Redessine sans écrire. */
   redessiner: () => void;
   /** Comme `appliquer`, pour la fin du Voyage : force le Rappel et revient à l'onglet Budget. */
@@ -277,12 +278,15 @@ function renderCreation(ctx: ContexteVoyage) {
       rate: { value: parseAmount(f.get("rate")), manual: !recupere },
       maintenant: new Date(),
     };
+    let ecrit: boolean;
     try {
-      ctx.appliquer((etat) => creerVoyage(etat, saisie));
+      ecrit = ctx.appliquer((etat) => creerVoyage(etat, saisie));
     } catch (err) {
       alert(err instanceof Error ? err.message : "Saisie invalide.");
       return;
     }
+    // Écriture échouée (stockage relu) : le formulaire et son brouillon restent.
+    if (!ecrit) return;
     creationOuverte = false;
     brouillon = null;
   });
@@ -575,7 +579,7 @@ function brancherSource(
  * Applique une opération (`appliquer` par défaut) ; une saisie refusée laisse
  * le dialogue ouvert, avec la saisie, et n'écrit rien.
  */
-function tenter(ctx: ContexteVoyage, operation: Operation, appliquer = ctx.appliquer): void {
+function tenter(ctx: ContexteVoyage, operation: Operation, appliquer: (op: Operation) => unknown = ctx.appliquer): void {
   try {
     appliquer(operation);
   } catch (e) {
@@ -613,18 +617,29 @@ function openRate(ctx: ContexteVoyage, t: Voyage) {
   const input = form.elements.namedItem("rate") as HTMLInputElement;
   /** La valeur du champ vient de « Récupérer » et n'a pas été retouchée : `manual: false`. */
   let recupere = false;
-  input.addEventListener("input", () => (recupere = false));
+  /**
+   * Le parent a tapé ou récupéré une valeur. Sinon, enregistrer ferme sans
+   * rien écrire : un Taux récupéré en fond pendant que le dialogue est ouvert
+   * n'est pas remplacé par l'ancien, affiché à l'ouverture.
+   */
+  let touche = false;
+  input.addEventListener("input", () => {
+    recupere = false;
+    touche = true;
+  });
   dialog.querySelector("#cancel")!.addEventListener("click", () => dialog.close());
   dialog.querySelector("#fetch")!.addEventListener("click", async () => {
     try {
       input.value = String(await fetchRate(LOCAL, t.foreign));
       recupere = true;
+      touche = true;
     } catch {
       alert("Pas de réseau.");
     }
   });
   form.addEventListener("submit", (ev) => {
     ev.preventDefault();
+    if (!touche) return dialog.close();
     const taux = { value: parseAmount(input.value), manual: !recupere, maintenant: new Date() };
     tenter(ctx, (etat) => modifierTaux(etat, taux));
   });

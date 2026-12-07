@@ -94,8 +94,11 @@ function calculerEtEcrire(operation: Operation): boolean {
   return ecrireEtat("parent");
 }
 
-function appliquerOperation(operation: Operation) {
-  if (calculerEtEcrire(operation)) render();
+/** Rend vrai si l'écriture a réussi (sinon le stockage a été relu). */
+function appliquerOperation(operation: Operation): boolean {
+  const ok = calculerEtEcrire(operation);
+  if (ok) render();
+  return ok;
 }
 
 /**

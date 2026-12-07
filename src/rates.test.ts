@@ -58,6 +58,8 @@ describe("rafraichirTaux", () => {
     ["remplacé par un autre Voyage (Restauration)", voyage({ id: "autre" })],
     ["changé de devise", voyage({ foreign: "EUR" })],
     ["disparu", null],
+    ["changé de Taux (saisi à la main)", voyage({ rate: { value: 0.71, fetchedAt: "2026-12-07T14:59:00.000Z", manual: true } })],
+    ["re-daté (même valeur)", voyage({ rate: { value: 0.7, fetchedAt: "2026-12-07T14:59:00.000Z", manual: true } })],
   ])("abandonne si le Voyage a été %s pendant la récupération", async (_, apres) => {
     let etat = avec(voyage());
     const resultat = await rafraichirTaux(
@@ -69,7 +71,7 @@ describe("rafraichirTaux", () => {
       quand,
     );
     expect(resultat).toBe("perime");
-    expect(etat.trip?.rate.value ?? 0.7).toBe(0.7);
+    expect(etat.trip).toBe(apres);
   });
 
   it("laisse remonter l'échec de la récupération", async () => {

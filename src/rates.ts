@@ -26,7 +26,8 @@ export async function fetchRate(local: Currency, foreign: Currency): Promise<num
  * état (`etatCourant()` relu après l'attente) avec ce Taux, sans jamais
  * modifier un état existant : ce qui a été écrit pendant l'attente est gardé.
  * Si le Voyage a changé pendant l'attente (supprimé, ou remplacé par une
- * Restauration, ou d'une autre devise), rien n'est appliqué : `perime`.
+ * Restauration, ou d'une autre devise) ou si son Taux a changé (saisi à la
+ * main par le parent pendant l'attente), rien n'est appliqué : `perime`.
  * Un échec de la récupération remonte.
  */
 export async function rafraichirTaux(
@@ -39,6 +40,14 @@ export async function rafraichirTaux(
   if (!t) return "aucun";
   const value = await recuperer(LOCAL, t.foreign);
   const etat = etatCourant();
-  if (etat.trip?.id !== t.id || etat.trip.foreign !== t.foreign) return "perime";
+  const apres = etat.trip;
+  if (
+    apres?.id !== t.id ||
+    apres.foreign !== t.foreign ||
+    apres.rate.value !== t.rate.value ||
+    apres.rate.fetchedAt !== t.rate.fetchedAt ||
+    apres.rate.manual !== t.rate.manual
+  )
+    return "perime";
   return modifierTaux(etat, { value, manual: false, maintenant: quand ?? new Date() });
 }
