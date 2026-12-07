@@ -204,7 +204,6 @@ function renderOnglets() {
       dialog,
       etat,
       online,
-      persister: () => persister(),
       appliquer: appliquerOperation,
       redessiner: render,
       terminer: terminerLeVoyage,

@@ -57,6 +57,24 @@ export function balanceBudget(etat: EtatV2): number {
   return balance;
 }
 
+/**
+ * La Balance du Budget courant dans laquelle on prélève : celle d'aujourd'hui,
+ * sans le prélèvement du Voyage actif (qu'on est en train de choisir ou de
+ * modifier). Sans Voyage actif, c'est la Balance du Budget courant.
+ */
+export function balanceDisponible(etat: EtatV2): number {
+  return balanceBudget(etat) + (etat.trip?.withdrawal ?? 0);
+}
+
+/**
+ * La Balance du Budget courant qui résultera d'un prélèvement de `prelevement`
+ * (à la création, ou en remplacement de celui du Voyage actif). Négative :
+ * l'écran l'annonce, sans bloquer.
+ */
+export function balanceApresPrelevement(etat: EtatV2, prelevement: number): number {
+  return balanceDisponible(etat) - prelevement;
+}
+
 /** Achats, Recharges et Transferts, du plus récent au plus ancien (le Solde de départ ferme la liste, à part). */
 export function lignesBudget(etat: EtatV2): LigneBudget[] {
   const lignes: LigneBudget[] = [
