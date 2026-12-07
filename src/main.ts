@@ -576,7 +576,7 @@ function render() {
  */
 function afficherBandeauRappel() {
   const appareil = lireAppareil();
-  if (!afficherRappel(appareil, new Date())) return;
+  if (!afficherRappel(appareil, new Date(), trip !== null)) return;
   const bandeau = document.createElement("aside");
   bandeau.className = "rappel";
   bandeau.setAttribute("role", "status");

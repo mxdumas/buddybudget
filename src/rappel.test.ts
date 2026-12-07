@@ -92,6 +92,21 @@ describe("afficherRappel", () => {
       false,
     ],
   ])("%s", (_, appareil, attendu) => {
-    expect(afficherRappel(appareil, maintenant)).toBe(attendu);
+    expect(afficherRappel(appareil, maintenant, true)).toBe(attendu);
+  });
+
+  describe("sans aucune donnée (après « Terminer » en v1)", () => {
+    it.each<[string, Appareil]>([
+      ["jamais sauvegardé, changement ancien", { dernierChangement: ilYa(3) }],
+      ["Sauvegarde de plus de 7 jours, changement ancien", { derniereSauvegarde: ilYa(10), dernierChangement: ilYa(3) }],
+      ["Sauvegarde datée dans le futur", { derniereSauvegarde: dansLeFutur(48), dernierChangement: ilYa(3) }],
+      ["forcé", { dernierChangement: ilYa(3), rappelForce: true }],
+    ])("caché : %s", (_, appareil) => {
+      expect(afficherRappel(appareil, maintenant, false)).toBe(false);
+    });
+
+    it("le même état, avec des données, affiche le Rappel", () => {
+      expect(afficherRappel({ dernierChangement: ilYa(3) }, maintenant, true)).toBe(true);
+    });
   });
 });
