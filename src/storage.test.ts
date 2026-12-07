@@ -171,11 +171,13 @@ describe("marqueur « changé depuis » au point d'écriture", () => {
     expect(changement(donnees)).toBe("2026-12-07T15:00:00.000Z");
   });
 
-  it("effacer le Voyage (Terminer) note aussi un changement", () => {
+  it("effacer toutes les données (Terminer en v1) ne note pas de changement", () => {
+    // Ne pas inviter à sauvegarder des données vides par-dessus la dernière bonne Sauvegarde.
     const donnees = memoire({ "buddybudget.trip": JSON.stringify(voyage) });
     loadTrip();
     saveTrip(null);
-    expect(changement(donnees)).toBeTypeOf("string");
+    expect(donnees.has("buddybudget.trip")).toBe(false);
+    expect(changement(donnees)).toBeUndefined();
   });
 
   it("une mise à jour automatique du Taux ne compte pas comme un changement", () => {
@@ -193,18 +195,28 @@ describe("marqueur « changé depuis » au point d'écriture", () => {
     expect(changement(donnees)).toBeTypeOf("string");
   });
 
+  it("une Restauration d'une Sauvegarde sans Voyage compte aussi comme un changement", () => {
+    const donnees = memoire({ "buddybudget.trip": JSON.stringify(voyage) });
+    loadTrip();
+    restaurer(null);
+    expect(donnees.has("buddybudget.trip")).toBe(false);
+    expect(changement(donnees)).toBeTypeOf("string");
+  });
+
   it("une écriture refusée ou échouée ne note rien", () => {
     const donnees = memoire({ "buddybudget.trip": "{ pas du json" });
     loadTrip();
     expect(() => saveTrip(voyage)).toThrow();
     expect(changement(donnees)).toBeUndefined();
 
-    memoire({});
+    const donnees2 = memoire({});
     loadTrip();
-    vi.mocked(localStorage.setItem).mockImplementation(() => {
-      throw new Error("QuotaExceededError");
+    const ecrire = vi.mocked(localStorage.setItem).getMockImplementation()!;
+    vi.mocked(localStorage.setItem).mockImplementation((k: string, v: string) => {
+      if (k === "buddybudget.trip") throw new Error("QuotaExceededError");
+      ecrire(k, v);
     });
     expect(() => saveTrip(voyage)).toThrow();
-    expect(changement(donnees)).toBeUndefined();
+    expect(changement(donnees2)).toBeUndefined();
   });
 });

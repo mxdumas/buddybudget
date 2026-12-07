@@ -43,11 +43,13 @@ export function restaurer(etat: EtatCourant): void {
       if (brut !== null) localStorage.setItem(COPIE_ILLISIBLE, brut);
     }
     lisible = true;
-    saveTrip(etat);
+    ecrire(etat);
   } catch (e) {
     lisible = avant;
     throw e;
   }
+  // Toujours un changement, même vers une Sauvegarde sans Voyage.
+  noterChangement(new Date());
 }
 
 /**
@@ -62,14 +64,22 @@ export function donneesStockees(): unknown {
 
 /**
  * Écrit les données. Toute écriture du parent (Voyage créé, entrée ajoutée,
- * modifiée ou supprimée, Taux saisi ou récupéré, Terminer, Restauration) note
- * le marqueur « changé depuis » dans `buddybudget.device`, une fois l'écriture
- * réussie. `automatique` : la mise à jour du Taux faite par l'app seule, qui
- * n'est pas une saisie du parent et ne compte pas comme un changement.
+ * modifiée ou supprimée, Taux saisi ou récupéré) note le marqueur « changé
+ * depuis » dans `buddybudget.device`, une fois l'écriture réussie.
+ * Ne comptent pas comme un changement :
+ * - `automatique` : la mise à jour du Taux faite par l'app seule, qui n'est pas
+ *   une saisie du parent ;
+ * - `null` : tout effacer (« Terminer » en v1) ; on n'invite pas le parent à
+ *   sauvegarder des données vides par-dessus sa dernière bonne Sauvegarde.
+ * La Restauration (`restaurer`) note toujours un changement.
  */
 export function saveTrip(trip: Trip | null, origine: "parent" | "automatique" = "parent"): void {
+  ecrire(trip);
+  if (trip && origine === "parent") noterChangement(new Date());
+}
+
+function ecrire(trip: Trip | null): void {
   if (!lisible) throw new Error("Écriture refusée : les données stockées n'ont pas pu être lues.");
   if (trip) localStorage.setItem(KEY, JSON.stringify(trip));
   else localStorage.removeItem(KEY);
-  if (origine === "parent") noterChangement(new Date());
 }

@@ -9,6 +9,9 @@ const ilYa = (jours: number, heures = 0) =>
   new Date(maintenant.getTime() - (jours * 24 + heures) * 3_600_000).toISOString();
 const aujourdhui = jourLocal(maintenant);
 const hier = jourLocal(new Date(2026, 11, 6, 23, 59));
+const demain = jourLocal(new Date(2026, 11, 8, 0, 1));
+const apresDemain = jourLocal(new Date(2026, 11, 9, 0, 1));
+const dansLeFutur = (heures: number) => new Date(maintenant.getTime() + heures * 3_600_000).toISOString();
 
 describe("jourLocal", () => {
   it("donne la date locale AAAA-MM-JJ", () => {
@@ -55,6 +58,27 @@ describe("afficherRappel", () => {
     [
       "Restauration après « Sauvegarder d'abord » : Sauvegarde trop récente",
       { derniereSauvegarde: ilYa(0, 0.2), dernierChangement: ilYa(0, 0.1) },
+      false,
+    ],
+    [
+      // Fermé sous un fuseau en avance (voyage vers l'est), puis retour au fuseau d'origine.
+      "fermé « demain » (décalage horaire) : reste caché",
+      { derniereSauvegarde: ilYa(10), dernierChangement: ilYa(0, 1), rappelFerme: demain },
+      false,
+    ],
+    [
+      "fermé à une date plus lointaine : la fermeture ne compte plus",
+      { derniereSauvegarde: ilYa(10), dernierChangement: ilYa(0, 1), rappelFerme: apresDemain },
+      true,
+    ],
+    [
+      "Sauvegarde datée dans le futur (horloge corrigée) avec un changement : traitée comme ancienne",
+      { derniereSauvegarde: dansLeFutur(48), dernierChangement: ilYa(0, 1) },
+      true,
+    ],
+    [
+      "Sauvegarde datée dans le futur sans aucun changement : rien",
+      { derniereSauvegarde: dansLeFutur(48) },
       false,
     ],
     [
