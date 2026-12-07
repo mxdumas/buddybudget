@@ -6,7 +6,8 @@
 // BUD.15 : le Budget courant (Achats, Recharges, Solde de départ), et les
 // Achats et Recharges du Voyage actif. BUD.16 : terminer le Voyage actif.
 // BUD.18 : créer un Voyage (prélèvement et apport), modifier son financement,
-// le renommer.
+// le renommer. BUD.19 : la source d'une Recharge de Voyage (Extérieur ou
+// Budget courant).
 
 import { balanceVoyage } from "./budget";
 import {
@@ -16,6 +17,7 @@ import {
   type EntreeBudget,
   type EntreeVoyage,
   type EtatV2,
+  type SourceRecharge,
   type Voyage,
   type VoyageArchive,
 } from "./format";
@@ -179,17 +181,34 @@ export function modifierTaux(etat: EtatV2, taux: { value: number; manual: boolea
 
 // ---------- Achats et Recharges du Voyage actif ----------
 
-/** Ce qui se saisit dans un Achat ou une Recharge de Voyage (le Taux et la source n'en font pas partie). */
-export type SaisieVoyage = Pick<EntreeVoyage, "amount" | "currency" | "note" | "date">;
+/**
+ * Ce qui se saisit dans un Achat ou une Recharge de Voyage. Le Taux n'en fait
+ * jamais partie : il est figé à l'ajout. La source ne vaut que pour une
+ * Recharge ; absente, elle vaut « Extérieur » à l'ajout et ne change pas à la
+ * modification.
+ */
+export type SaisieVoyage = Pick<EntreeVoyage, "amount" | "currency" | "note" | "date"> & {
+  source?: SourceRecharge;
+};
+
+const SOURCES: readonly SourceRecharge[] = ["exterieur", "budget"];
 
 function voyageActif(etat: EtatV2): Voyage {
   if (!etat.trip) throw new Error("Aucun Voyage actif.");
   return etat.trip;
 }
 
-function verifierSaisieVoyage(t: Voyage, s: SaisieVoyage): SaisieVoyage {
+function verifierSaisieVoyage(t: Voyage, s: SaisieVoyage): Pick<EntreeVoyage, "amount" | "currency" | "note" | "date"> {
   if (s.currency !== t.foreign && s.currency !== LOCAL) throw new Error(`Devise hors du Voyage : ${s.currency}`);
   return { currency: s.currency as Currency, ...verifierSaisie(s) };
+}
+
+/** La source à garder : seule une Recharge en a une, et elle doit être connue. */
+function verifierSource(kind: EntreeVoyage["kind"], source: SourceRecharge | undefined): SourceRecharge | undefined {
+  if (source === undefined) return undefined;
+  if (kind !== "topup") throw new Error("Un Achat n'a pas de source : seule une Recharge en a une.");
+  if (!SOURCES.includes(source)) throw new Error(`Source de Recharge inconnue : ${String(source)}`);
+  return source;
 }
 
 const avecEntreesVoyage = (etat: EtatV2, t: Voyage, entries: EntreeVoyage[]): EtatV2 => ({
@@ -205,8 +224,11 @@ function indexVoyage(t: Voyage, id: string): number {
 
 /**
  * + Achat / + Recharge dans le Voyage actif : l'entrée garde le Taux courant,
- * jamais recalculé ensuite. Une Recharge vient de l'extérieur (la source
- * « Budget courant » arrive avec BUD.19).
+ * jamais recalculé ensuite. Une Recharge vient de l'extérieur par défaut, ou
+ * du Budget courant (`source: "budget"`) : elle y fait alors apparaître un
+ * Transfert « Recharge du voyage » (dérivé, voir courant.ts), en CAD au Taux
+ * de la Recharge, à sa date. Puiser plus que la Balance du Budget courant est
+ * permis. Un Achat n'a jamais de source.
  */
 export function ajouterEntreeVoyage(
   etat: EtatV2,
@@ -214,22 +236,34 @@ export function ajouterEntreeVoyage(
 ): EtatV2 {
   const t = voyageActif(etat);
   if (t.entries.some((e) => e.id === entree.id)) throw new Error(`Id déjà pris : ${entree.id}`);
+  const source = verifierSource(entree.kind, entree.source);
   const nouvelle: EntreeVoyage = {
     id: entree.id,
     kind: entree.kind,
     rate: t.rate.value,
     ...verifierSaisieVoyage(t, entree),
-    ...(entree.kind === "topup" ? { source: "exterieur" as const } : {}),
+    ...(entree.kind === "topup" ? { source: source ?? "exterieur" } : {}),
   };
   return avecEntreesVoyage(etat, t, [...t.entries, nouvelle]);
 }
 
-/** Change montant, devise, note et date ; le Taux figé, le type et la source restent. */
+/**
+ * Change montant, devise, note, date et, pour une Recharge, la source (dans
+ * les deux sens) ; l'id, le type et le Taux figé restent. Le Transfert d'une
+ * Recharge du Budget courant suit (montant, date), disparaît si elle passe à
+ * « Extérieur » et apparaît si elle passe à « Budget courant ».
+ *
+ * Changer la devise garde le Taux figé de l'entrée : le montant CAD se
+ * recalcule avec ce Taux-là, jamais avec le Taux courant (une entrée n'est
+ * jamais recalculée au Taux du jour). Chaque entrée stocke son Taux même en
+ * CAD, ce qui rend le passage CAD → devise étrangère toujours possible.
+ */
 export function modifierEntreeVoyage(etat: EtatV2, id: string, saisie: SaisieVoyage): EtatV2 {
   const t = voyageActif(etat);
   const i = indexVoyage(t, id);
+  const source = verifierSource(t.entries[i].kind, saisie.source);
   const entries = [...t.entries];
-  entries[i] = { ...entries[i], ...verifierSaisieVoyage(t, saisie) };
+  entries[i] = { ...entries[i], ...verifierSaisieVoyage(t, saisie), ...(source ? { source } : {}) };
   return avecEntreesVoyage(etat, t, entries);
 }
 

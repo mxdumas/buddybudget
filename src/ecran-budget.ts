@@ -197,7 +197,9 @@ function ouvrirTransfert(ctx: ContexteBudget, t: Transfert) {
       <p class="hint">Ce Transfert suit son Voyage : il ne se modifie pas ici. ${
         t.archive
           ? "Ce Voyage est archivé : ses Transferts ne changent plus."
-          : "Il change avec le Voyage (prélèvement, Recharges puisées dans le Budget courant)."
+          : t.mouvement === "recharge"
+            ? "Il suit sa Recharge, dans le Voyage : la modifier (montant, devise, date, source) ou la supprimer le met à jour."
+            : "Il change avec le Voyage (prélèvement, Recharges puisées dans le Budget courant)."
       }</p>
       <div class="actions">
         <button type="button" id="fermer">Fermer</button>
