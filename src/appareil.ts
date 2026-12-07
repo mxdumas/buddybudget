@@ -4,26 +4,43 @@
 // Ce ne sont pas les données du parent : une valeur illisible est simplement
 // ignorée, et l'écriture n'est pas soumise au verrou de `storage`.
 //
-// Pour le Rappel de sauvegarde (BUD.13) : ajouter ses champs à `Appareil`
-// (marqueur « changé depuis », fermeture jusqu'au lendemain) et leurs
-// fonctions `noter…`, qui passent toutes par `modifier`.
+// Pour le Rappel de sauvegarde (BUD.13) : appeler `noterChangement` à chaque
+// écriture des données (la Restauration le fait déjà), ajouter à `Appareil` la
+// fermeture jusqu'au lendemain et sa fonction `noter…`, qui passe par `modifier`.
 
 const KEY = "buddybudget.device";
 
 export interface Appareil {
   /** Date de la dernière Sauvegarde réussie, ISO 8601. */
   derniereSauvegarde?: string;
+  /**
+   * Le marqueur « changé depuis » : date de la dernière écriture des données,
+   * ISO 8601. Une Restauration compte comme un changement.
+   */
+  dernierChangement?: string;
 }
 
 export function lireAppareil(): Appareil {
   const brut = lireBrut();
   const appareil: Appareil = { ...brut };
   if (!estDate(brut.derniereSauvegarde)) delete appareil.derniereSauvegarde;
+  if (!estDate(brut.dernierChangement)) delete appareil.dernierChangement;
   return appareil;
+}
+
+/** Les données ont-elles changé depuis la dernière Sauvegarde (ou sans Sauvegarde) ? */
+export function aChangeDepuisSauvegarde(appareil: Appareil): boolean {
+  if (!appareil.dernierChangement) return false;
+  if (!appareil.derniereSauvegarde) return true;
+  return Date.parse(appareil.dernierChangement) > Date.parse(appareil.derniereSauvegarde);
 }
 
 export function noterSauvegarde(quand: Date): void {
   modifier({ derniereSauvegarde: quand.toISOString() });
+}
+
+export function noterChangement(quand: Date): void {
+  modifier({ dernierChangement: quand.toISOString() });
 }
 
 /** Fusionne les champs donnés avec ceux déjà enregistrés (y compris ceux qu'on ne connaît pas). */
@@ -31,7 +48,7 @@ function modifier(champs: Partial<Appareil>): void {
   try {
     localStorage.setItem(KEY, JSON.stringify({ ...lireBrut(), ...champs }));
   } catch {
-    // Stockage plein ou inaccessible : la date de Sauvegarde n'est qu'une aide.
+    // Stockage plein ou inaccessible : ces dates ne sont qu'une aide.
   }
 }
 

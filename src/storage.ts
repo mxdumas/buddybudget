@@ -1,7 +1,8 @@
 import type { Trip } from "./budget";
-import { lireTexte, type ErreurLecture, type Lecture } from "./format";
+import { lireTexte, type EtatCourant, type ErreurLecture, type Lecture } from "./format";
 
 const KEY = "buddybudget.trip";
+const COPIE_ILLISIBLE = "buddybudget.trip.illisible";
 
 /** Erreur au chargement : celles de la lecture, ou un localStorage qu'on n'a pas pu consulter. */
 export type ErreurChargement = ErreurLecture | { type: "stockage-inaccessible" };
@@ -26,12 +27,26 @@ export function loadTrip(): Chargement {
 }
 
 /**
- * Lève le verrou d'écriture après un `lire` réussi d'une autre source que le
- * stockage : la Restauration d'une Sauvegarde (BUD.12) l'appellera avant
- * d'écrire les données du fichier. Pas encore utilisée.
+ * La Restauration d'une Sauvegarde, après la confirmation du parent : remplace
+ * toutes les données par `etat`, déjà passé par `lire`, sans fusion. Lève le
+ * verrou d'écriture, puisque `etat` est lisible. Si le stockage était illisible,
+ * sa valeur brute est d'abord copiée sous `buddybudget.trip.illisible` (seule la
+ * plus récente est gardée) : on ne perd jamais ce qu'on n'a pas su lire.
+ * Si une écriture échoue, l'erreur remonte et le verrou reste tel qu'il était.
  */
-export function deverrouillerEcriture(): void {
-  lisible = true;
+export function restaurer(etat: EtatCourant): void {
+  const avant = lisible;
+  try {
+    if (!avant) {
+      const brut = localStorage.getItem(KEY);
+      if (brut !== null) localStorage.setItem(COPIE_ILLISIBLE, brut);
+    }
+    lisible = true;
+    saveTrip(etat);
+  } catch (e) {
+    lisible = avant;
+    throw e;
+  }
 }
 
 /**
