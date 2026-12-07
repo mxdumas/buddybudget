@@ -26,11 +26,13 @@ Sort sur le format v1, dans la version Sauvegarde.
 
 Fait sur le format v1 : icône ⚙ en haut de l'écran de démarrage et de l'écran du Voyage, écran Sauvegarde (Sauvegarder, date de la dernière Sauvegarde, état du stockage persistant), `persist()` à chaque lancement.
 
-- `src/sauvegarde.ts` (pur) : `envelopper`, `serialiser`, `nomDeFichier` (date locale), et déjà `lireSauvegarde` (refuse un fichier étranger, puis passe `data` à `lire`), prête pour la Restauration (BUD.12).
+- `src/sauvegarde.ts` (pur) : `envelopper`, `serialiser`, `nomDeFichier` (date locale), `fichierDeSauvegarde`, et déjà `lireSauvegarde` (refuse un fichier étranger, puis passe `data` à `lire`), prête pour la Restauration (BUD.12).
 - `data` est relue brute dans `buddybudget.trip` (`donneesStockees` dans `storage.ts`, refusée tant que le verrou de lecture n'est pas levé), donc vraiment « telle quelle ».
+- Le fichier est `buddybudget-AAAA-MM-JJ.txt`, en `text/plain`, au partage comme au téléchargement : Chrome Android refuse de partager un .json (`share()` rejeté en NotAllowedError, alors que `canShare` ne vérifie pas le type). Le contenu reste le JSON de l'enveloppe ; SPEC.md est mise à jour, et la Restauration reconnaîtra une Sauvegarde par son contenu, pas par son extension.
+- `src/sauvegarder.ts` : la règle « partagée ou téléchargée ⇒ date notée ; annulée ⇒ rien », testée sur les trois issues.
 - `src/partage.ts` : `canShare({files})` puis `share` ; AbortError = annulé (rien ne compte, pas de téléchargement) ; tout autre échec ou absence → téléchargement `<a download>` + Blob.
-- `src/appareil.ts` : `buddybudget.device`, objet JSON sans version, fusionné à chaque écriture (champs inconnus gardés), illisible = vide. BUD.13 y ajoutera « changé depuis » et la fermeture du Rappel.
-- `src/persistance.ts` : `persist()` seulement si `persisted()` est faux, même sur l'écran d'erreur ; API absente tolérée (« inconnu sur ce navigateur »).
+- `src/appareil.ts` : `buddybudget.device`, objet JSON sans version, fusionné à chaque écriture (champs inconnus gardés), illisible = vide ; une date de Sauvegarde non analysable compte comme absente. BUD.13 y ajoutera « changé depuis » et la fermeture du Rappel.
+- `src/persistance.ts` : `persist()` seulement si `persisted()` est faux, même sur l'écran d'erreur ; API absente tolérée (« inconnu sur ce navigateur »). L'écran ⚙ attend la demande du lancement avant d'afficher l'état.
 - L'écran d'erreur de lecture n'a pas de ⚙.
 
 ## Comments
