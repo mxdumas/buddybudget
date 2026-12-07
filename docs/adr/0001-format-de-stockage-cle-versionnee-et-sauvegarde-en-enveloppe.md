@@ -9,6 +9,7 @@ L'app range ses données dans le localStorage d'un seul téléphone, et ces donn
 ## Décision
 
 - **Une seule clé, `buddybudget.data`**, qui contient tout l'état et qu'on réécrit en entier à chaque changement. Une action qui touche le Budget courant et un Voyage (un Transfert, par exemple) s'écrit donc d'un coup ou pas du tout.
+- **Les Transferts ne sont pas stockés** (précisé avec BUD.14) : ils se dérivent du Voyage actif et des Voyages archivés (prélèvement à la date de création, Recharges puisées dans le Budget courant à leur date, retour ou déficit reporté à la date d'archivage, d'après le montant transféré gardé dans le Voyage archivé). Ils ne peuvent donc pas se désynchroniser de leur Voyage, et ceux d'un Voyage archivé ne bougent plus. Le schéma v2 complet est documenté dans `src/format.ts`.
 - **La version est dans la valeur** : un champ entier `version`. L'ancien format (`buddybudget.trip`, sans champ `version`) est la version 1 ; le nouveau commence à 2.
 - **Les migrations forment une chaîne** de fonctions pures vN → vN+1. Un seul point d'entrée, `lire(json inconnu) → état courant`, sert au lancement comme à la Restauration. Aucune étape ancienne n'est jamais retirée.
 - **La migration au lancement passe par un parcours** (précisé le 2026-12-07 par le parent) : l'app détecte la version, ne migre jamais en silence et propose la mise à jour, qui commence par une Sauvegarde obligatoire. Une Restauration d'un fichier ancien migre directement : le fichier tient lieu de Sauvegarde.

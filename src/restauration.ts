@@ -5,14 +5,16 @@
 // soit l'état à écrire et son résumé, soit le refus et son message. Rien n'est
 // écrit ici : l'écriture n'a lieu qu'après la confirmation du parent.
 //
-// Pour la v2 : `resumer` remplit aussi `budgetCourant` et `voyagesArchives`
-// (le Voyage actif garde sa forme), et `lignesDuResume` les affiche déjà.
+// Un fichier d'une version plus ancienne est migré ici, par `lire` : le
+// fichier tient lieu de Sauvegarde, sans repasser par le parcours de migration.
 
-import { summarize, type Currency } from "./budget";
-import { VERSION_COURANTE, type EtatCourant } from "./format";
+import { balanceVoyage } from "./budget";
+import { balanceBudget } from "./courant";
+import { LOCAL, VERSION_COURANTE, type Currency, type EtatCourant } from "./format";
 import { lireSauvegarde, type ErreurSauvegarde } from "./sauvegarde";
 
 export interface ResumeVoyage {
+  nom: string;
   /** Dates de départ et de retour, AAAA-MM-JJ. */
   debut: string;
   fin: string;
@@ -30,11 +32,11 @@ export interface Resume {
   version: number;
   /** Le fichier vient d'une version plus ancienne : il sera mis au format courant. */
   miseAJour: boolean;
-  /** v2 : Balance du Budget courant, en CAD. */
-  budgetCourant?: { balance: number };
+  /** Balance du Budget courant, en CAD. */
+  budgetCourant: { balance: number };
   voyageActif: ResumeVoyage | null;
-  /** v2 : nombre de Voyages archivés. */
-  voyagesArchives?: number;
+  /** Nombre de Voyages archivés. */
+  voyagesArchives: number;
 }
 
 export type Preparation =
@@ -52,14 +54,16 @@ export function resumer(etat: EtatCourant, savedAt: string, version: number): Re
     savedAt,
     version,
     miseAJour: version < VERSION_COURANTE,
-    voyageActif: etat && {
-      debut: etat.start,
-      fin: etat.end,
-      // La Balance ne dépend pas du jour : n'importe quelle date convient.
-      balance: summarize(etat, etat.start).balanceLocal,
-      devise: etat.local,
-      entrees: etat.entries.length,
+    budgetCourant: { balance: balanceBudget(etat) },
+    voyageActif: etat.trip && {
+      nom: etat.trip.name,
+      debut: etat.trip.start,
+      fin: etat.trip.end,
+      balance: balanceVoyage(etat.trip),
+      devise: LOCAL,
+      entrees: etat.trip.entries.length,
     },
+    voyagesArchives: etat.archived.length,
   };
 }
 
@@ -79,21 +83,19 @@ export function messageDeRefus(erreur: ErreurSauvegarde): string {
 /** Le résumé en lignes de texte, la date du fichier en tête. */
 export function lignesDuResume(resume: Resume): string[] {
   const lignes = [`Sauvegarde du ${dateHeure(resume.savedAt)}`];
-  if (resume.budgetCourant) lignes.push(`Budget courant : ${argent(resume.budgetCourant.balance, "CAD")}`);
+  lignes.push(`Budget courant : ${argent(resume.budgetCourant.balance, LOCAL)}`);
   const v = resume.voyageActif;
   if (v) {
     lignes.push(
-      `Voyage du ${jour(v.debut, v.debut.slice(0, 4) !== v.fin.slice(0, 4))} au ${jour(v.fin, true)}`,
-      `Balance : ${argent(v.balance, v.devise)}`,
+      `Voyage actif : ${v.nom}, du ${jour(v.debut, v.debut.slice(0, 4) !== v.fin.slice(0, 4))} au ${jour(v.fin, true)}`,
+      `Balance du voyage : ${argent(v.balance, v.devise)}`,
       v.entrees === 0 ? "Aucune entrée" : `${v.entrees} entrée${v.entrees > 1 ? "s" : ""}`,
     );
   } else {
-    lignes.push("Aucun voyage");
+    lignes.push("Aucun voyage actif");
   }
-  if (resume.voyagesArchives !== undefined) {
-    const n = resume.voyagesArchives;
-    lignes.push(n === 0 ? "Aucun voyage archivé" : `${n} voyage${n > 1 ? "s" : ""} archivé${n > 1 ? "s" : ""}`);
-  }
+  const n = resume.voyagesArchives;
+  lignes.push(n === 0 ? "Aucun voyage archivé" : `${n} voyage${n > 1 ? "s" : ""} archivé${n > 1 ? "s" : ""}`);
   if (resume.miseAJour) lignes.push("Ce fichier vient d'une version plus ancienne : il sera mis à jour au format actuel.");
   return lignes;
 }

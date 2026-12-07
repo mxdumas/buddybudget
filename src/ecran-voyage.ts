@@ -1,0 +1,339 @@
+// Onglet Voyage : l'écran du Voyage actif (nom modifiable), ou l'état vide et
+// la création d'un Voyage. La création reste minimale (nom, dates, devise
+// étrangère, apport) : le prélèvement sur le Budget courant arrive avec BUD.18,
+// « Terminer le voyage » avec BUD.16.
+
+import { fmtDate, money, parseAmount, todayYmd } from "./affichage";
+import { budgetInitial, summarize, toLocal } from "./budget";
+import { htmlBalanceBudget } from "./ecran-budget";
+import { DEVISES_ETRANGERES, LOCAL, type Currency, type EntreeVoyage, type EtatV2, type Voyage } from "./format";
+import { esc } from "./html";
+import { fetchRate } from "./rates";
+
+export interface ContexteVoyage {
+  /** Où dessiner le contenu de l'onglet. */
+  zone: HTMLElement;
+  dialog: HTMLDialogElement;
+  etat: EtatV2;
+  online: boolean;
+  /** Écrit l'état (déjà modifié) et redessine. */
+  persister: () => void;
+  /** Redessine sans écrire. */
+  redessiner: () => void;
+}
+
+/** Le formulaire de création est ouvert (état d'écran, jamais stocké). */
+let creationOuverte = false;
+
+export function renderVoyage(ctx: ContexteVoyage): void {
+  const t = ctx.etat.trip;
+  if (t) renderActif(ctx, t);
+  else if (creationOuverte) renderCreation(ctx);
+  else renderVide(ctx);
+}
+
+// ---------- sans Voyage actif ----------
+
+function renderVide(ctx: ContexteVoyage) {
+  ctx.zone.innerHTML = `
+    <section class="card stack vide">
+      <h2>Aucun voyage en cours</h2>
+      <p class="hint">Un Voyage se suit à part du Budget courant, dans sa devise étrangère.</p>
+      <button class="primary" id="creer-voyage">Créer un voyage</button>
+    </section>
+    ${htmlBalanceBudget(ctx.etat, "Balance du Budget courant")}`;
+  ctx.zone.querySelector("#creer-voyage")!.addEventListener("click", () => {
+    creationOuverte = true;
+    ctx.redessiner();
+  });
+}
+
+function renderCreation(ctx: ContexteVoyage) {
+  const today = todayYmd();
+  const options = DEVISES_ETRANGERES.map((c) => `<option>${esc(c)}</option>`).join("");
+  ctx.zone.innerHTML = `
+    <form id="creation" class="card stack">
+      <h2>Nouveau voyage</h2>
+      <label>Nom<input type="text" name="name" maxlength="40" required placeholder="Paris" /></label>
+      <div class="row">
+        <label>Départ<input type="date" name="start" value="${esc(today)}" required /></label>
+        <label>Retour<input type="date" name="end" value="${esc(today)}" required /></label>
+      </div>
+      <label>Devise étrangère<select name="foreign">${options}</select></label>
+      <label>Apport extérieur (${esc(LOCAL)})
+        <input type="number" name="contribution" inputmode="decimal" step="0.01" min="0" required value="0" />
+      </label>
+      <label><span>Taux : 1 ${esc(LOCAL)} = ? <span id="rate-to">${esc(DEVISES_ETRANGERES[0])}</span></span>
+        <input type="number" name="rate" inputmode="decimal" step="any" min="0" required />
+      </label>
+      <p class="hint" id="rate-hint">Récupération du taux…</p>
+      <div class="actions">
+        <button type="button" id="annuler-creation">Annuler</button>
+        <button class="primary" type="submit">Créer</button>
+      </div>
+    </form>`;
+
+  const form = ctx.zone.querySelector<HTMLFormElement>("#creation")!;
+  const foreign = form.elements.namedItem("foreign") as HTMLSelectElement;
+  const rate = form.elements.namedItem("rate") as HTMLInputElement;
+  const hint = form.querySelector("#rate-hint")!;
+  let fetched = false;
+
+  const updateRate = async () => {
+    const devise = foreign.value as Currency;
+    form.querySelector("#rate-to")!.textContent = devise;
+    hint.textContent = "Récupération du taux…";
+    try {
+      const v = await fetchRate(LOCAL, devise);
+      if (foreign.value !== devise) return; // la devise a changé pendant l'attente
+      rate.value = String(v);
+      fetched = true;
+      hint.textContent = "Taux du jour récupéré. Tu peux le modifier.";
+    } catch {
+      fetched = false;
+      hint.textContent = "Pas de réseau : saisis le taux à la main.";
+    }
+  };
+  foreign.addEventListener("change", updateRate);
+  rate.addEventListener("input", () => (fetched = false));
+  updateRate();
+
+  form.querySelector("#annuler-creation")!.addEventListener("click", () => {
+    creationOuverte = false;
+    ctx.redessiner();
+  });
+  form.addEventListener("submit", (e) => {
+    e.preventDefault();
+    const f = new FormData(form);
+    const name = String(f.get("name") ?? "").trim();
+    const start = String(f.get("start"));
+    const end = String(f.get("end"));
+    const value = parseAmount(f.get("rate"));
+    const contribution = parseAmount(f.get("contribution"));
+    if (!name) return alert("Le nom du voyage est obligatoire.");
+    if (end < start) return alert("La date de retour doit être après le départ.");
+    if (!(value > 0) || !(contribution >= 0)) return;
+    const maintenant = new Date().toISOString();
+    ctx.etat.trip = {
+      id: crypto.randomUUID(),
+      name,
+      start,
+      end,
+      foreign: foreign.value as Currency,
+      rate: { value, fetchedAt: maintenant, manual: !fetched },
+      withdrawal: 0,
+      contribution,
+      createdAt: maintenant,
+      entries: [],
+    };
+    creationOuverte = false;
+    ctx.persister();
+  });
+}
+
+// ---------- Voyage actif ----------
+
+function renderActif(ctx: ContexteVoyage, t: Voyage) {
+  const s = summarize(t, todayYmd());
+  const rate = t.rate.value;
+  const both = (local: number) => `${money(local * rate, t.foreign)} <small>${money(local, LOCAL)}</small>`;
+  const neg = s.balanceLocal < 0;
+
+  let perDay = "";
+  if (s.phase === "after") {
+    perDay = `<p class="label">Voyage terminé. ${neg ? "Dépassement" : "Reste"} : ${money(Math.abs(s.balanceLocal), LOCAL)}</p>`;
+  } else {
+    const remaining = s.remainingPerDayLocal ?? 0;
+    perDay = `
+      <div class="perday">
+        <div><span class="label">Prévu / jour</span><strong>${both(s.plannedPerDayLocal)}</strong></div>
+        <div class="${remaining < s.plannedPerDayLocal ? "neg" : ""}">
+          <span class="label">${s.phase === "before" ? "Dispo / jour" : "Reste / jour"}</span>
+          <strong>${both(remaining)}</strong>
+        </div>
+      </div>
+      <p class="hint">${
+        s.phase === "before"
+          ? `Départ le ${fmtDate(t.start)} · ${esc(s.days)} jours`
+          : `${esc(s.remainingDays)} jour${s.remainingDays > 1 ? "s" : ""} restant${s.remainingDays > 1 ? "s" : ""} sur ${esc(s.days)}`
+      }</p>`;
+  }
+
+  const entries = [...t.entries].sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0));
+  const list = entries.length
+    ? entries
+        .map((e) => {
+          const sign = e.kind === "purchase" ? "−" : "+";
+          const other = e.currency === LOCAL ? t.foreign : LOCAL;
+          const otherAmount = e.currency === LOCAL ? e.amount * e.rate : toLocal(e);
+          const source =
+            e.kind === "topup" ? ` · ${e.source === "budget" ? "du Budget courant" : "extérieur"}` : "";
+          return `
+          <li class="entry ${esc(e.kind)}" data-id="${esc(e.id)}">
+            <div>
+              <span class="note">${esc(e.note) || (e.kind === "purchase" ? "Achat" : "Recharge")}</span>
+              <span class="hint">${fmtDate(e.date, true)}${esc(source)}</span>
+            </div>
+            <div class="amt">
+              <span>${sign} ${money(e.amount, e.currency)}</span>
+              ${e.currency !== other ? `<span class="hint">${money(otherAmount, other)}</span>` : ""}
+            </div>
+          </li>`;
+        })
+        .join("")
+    : `<li class="empty">Aucune dépense pour l'instant.</li>`;
+
+  ctx.zone.innerHTML = `
+    <section class="voyage-entete">
+      <button class="lien nom-voyage" id="renommer" aria-label="Renommer le voyage" title="Renommer">
+        <h2>${esc(t.name)}</h2><span aria-hidden="true">✎</span>
+      </button>
+      <span class="hint">${fmtDate(t.start)} → ${fmtDate(t.end)}</span>
+    </section>
+    <section class="card balance ${neg ? "neg" : ""}">
+      <span class="label">Balance</span>
+      <div class="big">${money(s.balanceForeign, t.foreign)}</div>
+      <div class="sub">${money(s.balanceLocal, LOCAL)}</div>
+      ${perDay}
+    </section>
+    <p class="hint budget-initial">Budget initial : ${money(budgetInitial(t), LOCAL)}${
+      t.withdrawal ? ` (prélèvement ${money(t.withdrawal, LOCAL)} + apport ${money(t.contribution, LOCAL)})` : ""
+    }</p>
+    <div class="actions">
+      <button class="primary" id="add-purchase">+ Achat</button>
+      <button id="add-topup">+ Recharge</button>
+    </div>
+    <ul class="card list">${list}</ul>
+    <section class="card rate">
+      <div>
+        <span class="label">Taux</span>
+        <strong>1 ${esc(LOCAL)} = ${esc(rate.toFixed(4))} ${esc(t.foreign)}</strong>
+        <span class="hint">${t.rate.manual ? "Saisi à la main" : "Récupéré"} le ${fmtDate(t.rate.fetchedAt, true)}${ctx.online ? "" : " · hors-ligne"}</span>
+      </div>
+      <button id="edit-rate">Modifier</button>
+    </section>`;
+
+  const z = ctx.zone;
+  z.querySelector("#renommer")!.addEventListener("click", () => openRename(ctx, t));
+  z.querySelector("#add-purchase")!.addEventListener("click", () => openEntry(ctx, t, "purchase"));
+  z.querySelector("#add-topup")!.addEventListener("click", () => openEntry(ctx, t, "topup"));
+  z.querySelector("#edit-rate")!.addEventListener("click", () => openRate(ctx, t));
+  z.querySelectorAll<HTMLElement>(".entry").forEach((li) =>
+    li.addEventListener("click", () => {
+      const e = t.entries.find((x) => x.id === li.dataset.id);
+      if (e) openEntry(ctx, t, e.kind, e);
+    }),
+  );
+}
+
+// ---------- dialogues ----------
+
+function openRename(ctx: ContexteVoyage, t: Voyage) {
+  const { dialog } = ctx;
+  dialog.innerHTML = `
+    <form method="dialog" class="stack">
+      <h2>Nom du voyage</h2>
+      <label>Nom<input type="text" name="name" maxlength="40" required value="${esc(t.name)}" /></label>
+      <div class="actions">
+        <button type="button" id="cancel">Annuler</button>
+        <button class="primary" type="submit">Enregistrer</button>
+      </div>
+    </form>`;
+  const form = dialog.querySelector("form")!;
+  dialog.querySelector("#cancel")!.addEventListener("click", () => dialog.close());
+  form.addEventListener("submit", () => {
+    const name = String(new FormData(form).get("name") ?? "").trim();
+    if (!name || name === t.name) return;
+    t.name = name;
+    ctx.persister();
+  });
+  dialog.showModal();
+  dialog.querySelector<HTMLInputElement>("input[name=name]")!.select();
+}
+
+function openEntry(ctx: ContexteVoyage, t: Voyage, kind: EntreeVoyage["kind"], existing?: EntreeVoyage) {
+  const { dialog } = ctx;
+  const label = kind === "purchase" ? "Achat" : "Recharge";
+  const cur = existing?.currency ?? (kind === "purchase" ? t.foreign : LOCAL);
+  const currencies = [t.foreign, LOCAL].filter((c, i, a) => a.indexOf(c) === i);
+  dialog.innerHTML = `
+    <form method="dialog" class="stack">
+      <h2>${existing ? `Modifier ${label.toLowerCase()}` : label}</h2>
+      <div class="row amount-row">
+        <label>Montant<input type="number" name="amount" inputmode="decimal" step="0.01" min="0" required value="${esc(existing?.amount ?? "")}" /></label>
+        <label>Devise<select name="currency">${currencies.map((c) => `<option ${c === cur ? "selected" : ""}>${esc(c)}</option>`).join("")}</select></label>
+      </div>
+      <label>Note (facultatif)<input type="text" name="note" maxlength="80" value="${esc(existing?.note ?? "")}" /></label>
+      <div class="actions">
+        ${existing ? `<button type="button" class="danger" id="del">Supprimer</button>` : ""}
+        <button type="button" id="cancel">Annuler</button>
+        <button class="primary" type="submit">Enregistrer</button>
+      </div>
+    </form>`;
+  const form = dialog.querySelector("form")!;
+  dialog.querySelector("#cancel")!.addEventListener("click", () => dialog.close());
+  dialog.querySelector("#del")?.addEventListener("click", () => {
+    if (!existing || !confirm("Supprimer cette entrée ?")) return;
+    t.entries = t.entries.filter((x) => x.id !== existing.id);
+    dialog.close();
+    ctx.persister();
+  });
+  form.addEventListener("submit", () => {
+    const f = new FormData(form);
+    const amount = parseAmount(f.get("amount"));
+    if (!(amount > 0)) return;
+    const data = {
+      amount,
+      currency: String(f.get("currency")) as Currency,
+      note: String(f.get("note") ?? "").trim(),
+    };
+    if (existing) Object.assign(existing, data);
+    else
+      t.entries.push({
+        id: crypto.randomUUID(),
+        kind,
+        rate: t.rate.value,
+        date: new Date().toISOString(),
+        ...data,
+        // Une Recharge vient de l'extérieur ; la source « Budget courant » arrive avec BUD.19.
+        ...(kind === "topup" ? { source: "exterieur" as const } : {}),
+      });
+    ctx.persister();
+  });
+  dialog.showModal();
+  dialog.querySelector<HTMLInputElement>("input[name=amount]")!.focus();
+}
+
+function openRate(ctx: ContexteVoyage, t: Voyage) {
+  const { dialog } = ctx;
+  dialog.innerHTML = `
+    <form method="dialog" class="stack">
+      <h2>Taux de change</h2>
+      <label>1 ${esc(LOCAL)} = ? ${esc(t.foreign)}
+        <input type="number" name="rate" inputmode="decimal" step="any" min="0" required value="${esc(t.rate.value)}" />
+      </label>
+      <p class="hint">Le nouveau taux s'applique aux prochaines entrées. Les entrées déjà saisies gardent leur taux.</p>
+      <div class="actions">
+        <button type="button" id="fetch">Récupérer</button>
+        <button type="button" id="cancel">Annuler</button>
+        <button class="primary" type="submit">Enregistrer</button>
+      </div>
+    </form>`;
+  const form = dialog.querySelector("form")!;
+  const input = form.elements.namedItem("rate") as HTMLInputElement;
+  dialog.querySelector("#cancel")!.addEventListener("click", () => dialog.close());
+  dialog.querySelector("#fetch")!.addEventListener("click", async () => {
+    try {
+      input.value = String(await fetchRate(LOCAL, t.foreign));
+    } catch {
+      alert("Pas de réseau.");
+    }
+  });
+  form.addEventListener("submit", () => {
+    const value = parseAmount(input.value);
+    if (!(value > 0)) return;
+    t.rate = { value, fetchedAt: new Date().toISOString(), manual: true };
+    ctx.persister();
+  });
+  dialog.showModal();
+}

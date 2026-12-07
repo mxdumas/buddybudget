@@ -1,4 +1,4 @@
-import type { Currency, Trip } from "./budget";
+import { LOCAL, type Currency, type Voyage } from "./format";
 
 /** Unités de `foreign` pour 1 unité de `local`, via Frankfurter (taux BCE). */
 export async function fetchRate(local: Currency, foreign: Currency): Promise<number> {
@@ -21,19 +21,19 @@ export async function fetchRate(local: Currency, foreign: Currency): Promise<num
 }
 
 /**
- * Récupère le Taux du Voyage courant et le lui applique. Si le Voyage a changé
+ * Récupère le Taux du Voyage actif (CAD → devise étrangère) et le lui applique. Si le Voyage a changé
  * pendant l'attente (une Restauration l'a remplacé), rien n'est modifié :
  * `perime`. Un échec de la récupération remonte.
  */
 export async function rafraichirTaux(
-  voyageCourant: () => Trip | null,
+  voyageCourant: () => Voyage | null,
   recuperer: (local: Currency, foreign: Currency) => Promise<number> = fetchRate,
   /** Date de la récupération ; par défaut, la fin de l'attente. */
   quand?: Date,
 ): Promise<"aucun" | "perime" | "ok"> {
   const t = voyageCourant();
   if (!t) return "aucun";
-  const value = await recuperer(t.local, t.foreign);
+  const value = await recuperer(LOCAL, t.foreign);
   if (voyageCourant() !== t) return "perime";
   t.rate = { value, fetchedAt: (quand ?? new Date()).toISOString(), manual: false };
   return "ok";

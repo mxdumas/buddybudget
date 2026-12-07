@@ -6,7 +6,7 @@ import { jourLocal } from "./jour";
 // Ce ne sont pas les données du parent : une valeur illisible est simplement
 // ignorée, et l'écriture n'est pas soumise au verrou de `storage`.
 //
-// `noterChangement` est appelé par `storage.saveTrip`, au point d'écriture des
+// `noterChangement` est appelé par `storage.enregistrer` (et `restaurer`), au point d'écriture des
 // données ; la décision d'afficher le Rappel vit dans `rappel.ts`.
 
 const KEY = "buddybudget.device";

@@ -1,85 +1,141 @@
-import { noterChangement } from "./appareil";
-import type { Trip } from "./budget";
-import { lireTexte, type EtatCourant, type ErreurLecture, type Lecture } from "./format";
+// Le stockage des données de l'app dans le localStorage (ADR 0001).
+//
+// - `buddybudget.data` : l'état courant (v2), réécrit en entier à chaque écriture.
+// - `buddybudget.trip` : l'ancien format (v1). Lu tant que `buddybudget.data`
+//   n'existe pas, puis plus jamais. Ce module ne l'écrit ni ne l'efface jamais.
+//
+// Ne jamais écrire par-dessus ce qu'on ne sait pas lire : l'écriture reste
+// verrouillée tant qu'une lecture n'a pas réussi, et pendant le parcours de
+// migration tant que le parent n'a pas choisi « Mettre à jour ».
+//
+// Pour une future v3 : `mettreAJour` copiera d'abord l'ancienne valeur de
+// `buddybudget.data` sous `buddybudget.data.v<N>` (seule la plus récente gardée).
 
-const KEY = "buddybudget.trip";
-const COPIE_ILLISIBLE = "buddybudget.trip.illisible";
+import { noterChangement } from "./appareil";
+import { lireTexte, VERSION_COURANTE, type EtatCourant, type ErreurLecture, type Lecture } from "./format";
+
+const CLE_DONNEES = "buddybudget.data";
+const CLE_V1 = "buddybudget.trip";
 
 /** Erreur au chargement : celles de la lecture, ou un localStorage qu'on n'a pas pu consulter. */
 export type ErreurChargement = ErreurLecture | { type: "stockage-inaccessible" };
-export type Chargement = Extract<Lecture, { ok: true }> | { ok: false; erreur: ErreurChargement };
+export type Chargement =
+  | (Extract<Lecture, { ok: true }> & {
+      /** Données d'une version plus ancienne, non vides : ouvrir le parcours de migration. */
+      parcours: boolean;
+    })
+  | { ok: false; erreur: ErreurChargement };
 
-// Ne jamais écrire par-dessus ce qu'on ne sait pas lire (ADR 0001) :
-// l'écriture reste verrouillée tant qu'une lecture n'a pas réussi.
-let lisible = false;
+/**
+ * - `ferme` : rien n'a été lu avec succès ; seule la Restauration écrit.
+ * - `parcours` : données anciennes lues ; seuls « Mettre à jour » et la Restauration écrivent.
+ * - `ouvert` : écriture libre.
+ */
+let verrou: "ferme" | "parcours" | "ouvert" = "ferme";
+/** La clé dont la valeur a été lue au lancement. */
+let cleLue = CLE_DONNEES;
 
-export function loadTrip(): Chargement {
+/**
+ * Au lancement : lit `buddybudget.data` si elle existe, sinon `buddybudget.trip`
+ * (v1). Une donnée d'une version plus ancienne n'est jamais écrite ici :
+ * `parcours` dit au lanceur d'ouvrir le parcours de migration. Une donnée
+ * ancienne vide (v1 absente ou `null`) n'en a pas besoin : rien à sauvegarder.
+ */
+export function charger(): Chargement {
+  verrou = "ferme";
+  cleLue = CLE_DONNEES;
   let brut: string | null;
   try {
-    brut = localStorage.getItem(KEY);
+    brut = localStorage.getItem(CLE_DONNEES);
+    if (brut === null) {
+      cleLue = CLE_V1;
+      brut = localStorage.getItem(CLE_V1);
+    }
   } catch {
     // On ne sait pas ce que contient le stockage : surtout ne rien écrire.
-    lisible = false;
     return { ok: false, erreur: { type: "stockage-inaccessible" } };
   }
   const lecture = lireTexte(brut);
-  lisible = lecture.ok;
-  return lecture;
+  if (!lecture.ok) return lecture;
+  const parcours = lecture.version < VERSION_COURANTE && brut !== null && JSON.parse(brut) !== null;
+  verrou = parcours ? "parcours" : "ouvert";
+  return { ...lecture, parcours };
+}
+
+/**
+ * « Mettre à jour », au bout du parcours de migration : écrit l'état migré
+ * dans `buddybudget.data`. L'ancienne valeur reste en place (`buddybudget.trip`
+ * n'est pas touchée). Pas de changement noté : ce sont les données qu'on vient
+ * de sauvegarder, sous une autre forme.
+ */
+export function mettreAJour(etat: EtatCourant): void {
+  if (verrou !== "parcours") throw new Error("Mise à jour refusée : aucun parcours de migration en cours.");
+  localStorage.setItem(CLE_DONNEES, texteRelisible(etat));
+  verrou = "ouvert";
 }
 
 /**
  * La Restauration d'une Sauvegarde, après la confirmation du parent : remplace
  * toutes les données par `etat`, déjà passé par `lire`, sans fusion. Lève le
- * verrou d'écriture, puisque `etat` est lisible. Si le stockage était illisible,
- * sa valeur brute est d'abord copiée sous `buddybudget.trip.illisible` (seule la
- * plus récente est gardée) : on ne perd jamais ce qu'on n'a pas su lire.
+ * verrou, puisque `etat` est lisible. Si le stockage était illisible, sa valeur
+ * brute est d'abord copiée sous `<clé lue>.illisible` (seule la plus récente
+ * est gardée) : on ne perd jamais ce qu'on n'a pas su lire.
  * Si une écriture échoue, l'erreur remonte et le verrou reste tel qu'il était.
  */
 export function restaurer(etat: EtatCourant): void {
-  const avant = lisible;
+  const avant = verrou;
   try {
-    if (!avant) {
-      const brut = localStorage.getItem(KEY);
-      if (brut !== null) localStorage.setItem(COPIE_ILLISIBLE, brut);
+    if (avant === "ferme") {
+      const brut = localStorage.getItem(cleLue);
+      if (brut !== null) localStorage.setItem(cleIllisible(), brut);
     }
-    lisible = true;
+    verrou = "ouvert";
     ecrire(etat);
   } catch (e) {
-    lisible = avant;
+    verrou = avant;
     throw e;
   }
-  // Toujours un changement, même vers une Sauvegarde sans Voyage.
+  // Toujours un changement, même vers une Sauvegarde vide.
   noterChangement(new Date());
 }
 
+/** Où la Restauration range une valeur illisible : à côté de la clé lue. */
+export const cleIllisible = (): string => `${cleLue}.illisible`;
+
 /**
- * La valeur stockée telle quelle, pour la Sauvegarde : l'ancien Voyage ou `null`.
- * Refusée tant que le stockage n'a pas été lu avec succès.
+ * La valeur stockée telle quelle, pour la Sauvegarde : celle de
+ * `buddybudget.data`, sinon celle de `buddybudget.trip` (la v1, pendant le
+ * parcours de migration), sinon `null`. Refusée tant que rien n'a été lu avec succès.
  */
 export function donneesStockees(): unknown {
-  if (!lisible) throw new Error("Sauvegarde refusée : les données stockées n'ont pas pu être lues.");
-  const brut = localStorage.getItem(KEY);
+  if (verrou === "ferme") throw new Error("Sauvegarde refusée : les données stockées n'ont pas pu être lues.");
+  const brut = localStorage.getItem(CLE_DONNEES) ?? localStorage.getItem(CLE_V1);
   return brut === null ? null : JSON.parse(brut);
 }
 
 /**
- * Écrit les données. Toute écriture du parent (Voyage créé, entrée ajoutée,
- * modifiée ou supprimée, Taux saisi ou récupéré) note le marqueur « changé
- * depuis » dans `buddybudget.device`, une fois l'écriture réussie.
- * Ne comptent pas comme un changement :
- * - `automatique` : la mise à jour du Taux faite par l'app seule, qui n'est pas
- *   une saisie du parent ;
- * - `null` : tout effacer (« Terminer » en v1) ; on n'invite pas le parent à
- *   sauvegarder des données vides par-dessus sa dernière bonne Sauvegarde.
- * La Restauration (`restaurer`) note toujours un changement.
+ * Écrit tout l'état dans `buddybudget.data`. Toute écriture du parent note le
+ * marqueur « changé depuis » dans `buddybudget.device`, une fois l'écriture
+ * réussie. Sauf `automatique` : la mise à jour du Taux faite par l'app seule,
+ * qui n'est pas une saisie du parent. La Restauration note toujours un changement.
  */
-export function saveTrip(trip: Trip | null, origine: "parent" | "automatique" = "parent"): void {
-  ecrire(trip);
-  if (trip && origine === "parent") noterChangement(new Date());
+export function enregistrer(etat: EtatCourant, origine: "parent" | "automatique" = "parent"): void {
+  ecrire(etat);
+  if (origine === "parent") noterChangement(new Date());
 }
 
-function ecrire(trip: Trip | null): void {
-  if (!lisible) throw new Error("Écriture refusée : les données stockées n'ont pas pu être lues.");
-  if (trip) localStorage.setItem(KEY, JSON.stringify(trip));
-  else localStorage.removeItem(KEY);
+function ecrire(etat: EtatCourant): void {
+  if (verrou !== "ouvert") throw new Error("Écriture refusée : les données stockées n'ont pas pu être lues ou attendent leur mise à jour.");
+  localStorage.setItem(CLE_DONNEES, texteRelisible(etat));
+}
+
+/**
+ * Le JSON à écrire, seulement s'il se relit comme un état courant : un défaut
+ * de l'app ne doit jamais écrire ce que le prochain lancement refuserait.
+ */
+function texteRelisible(etat: EtatCourant): string {
+  const texte = JSON.stringify(etat);
+  const relu = lireTexte(texte);
+  if (!relu.ok || relu.version !== VERSION_COURANTE) throw new Error("Écriture refusée : l'état ne se relirait pas.");
+  return texte;
 }
