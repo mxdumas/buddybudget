@@ -46,8 +46,12 @@ describe("buddybudget.device", () => {
     expect(lireAppareil()).toEqual({});
   });
 
-  it("ignore une date de Sauvegarde qui n'est pas une chaîne", () => {
-    faux(JSON.stringify({ derniereSauvegarde: 42 }));
+  it.each([
+    ["un nombre", 42],
+    ["une chaîne qui n'est pas une date", "hier"],
+    ["une chaîne vide", ""],
+  ])("ignore une date de Sauvegarde invalide : %s", (_, valeur) => {
+    faux(JSON.stringify({ derniereSauvegarde: valeur }));
     expect(lireAppareil().derniereSauvegarde).toBeUndefined();
   });
 

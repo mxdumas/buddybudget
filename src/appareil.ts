@@ -18,7 +18,7 @@ export interface Appareil {
 export function lireAppareil(): Appareil {
   const brut = lireBrut();
   const appareil: Appareil = { ...brut };
-  if (typeof brut.derniereSauvegarde !== "string") delete appareil.derniereSauvegarde;
+  if (!estDate(brut.derniereSauvegarde)) delete appareil.derniereSauvegarde;
   return appareil;
 }
 
@@ -34,6 +34,8 @@ function modifier(champs: Partial<Appareil>): void {
     // Stockage plein ou inaccessible : la date de Sauvegarde n'est qu'une aide.
   }
 }
+
+const estDate = (x: unknown): x is string => typeof x === "string" && !Number.isNaN(Date.parse(x));
 
 function lireBrut(): Record<string, unknown> {
   try {
