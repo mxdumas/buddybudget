@@ -24,7 +24,7 @@ import {
 } from "./storage";
 import { etatVide, VERSION_COURANTE, type EtatV2 } from "./format";
 import { aDesDonnees, type Transfert } from "./courant";
-import { fmtDate } from "./affichage";
+import { renderArchives } from "./ecran-archives";
 import { renderBudget } from "./ecran-budget";
 import { renderVoyage } from "./ecran-voyage";
 
@@ -48,6 +48,8 @@ const MESSAGE_V1 = "Les données ont changé depuis la Sauvegarde : refaites-la 
 
 type Onglet = "budget" | "voyage" | "archives";
 let onglet: Onglet = "budget";
+/** Onglet Archives : la fiche ouverte (id du Voyage archivé), ou `null` pour la liste. Jamais stocké. */
+let ficheArchive: string | null = null;
 /** L'écran ⚙ se superpose aux onglets jusqu'au retour. */
 let ecran: "onglets" | "sauvegarde" = "onglets";
 let sauvegardeEnCours = false;
@@ -177,6 +179,7 @@ function renderOnglets() {
   app.querySelectorAll<HTMLButtonElement>(".onglet").forEach((b) =>
     b.addEventListener("click", () => {
       onglet = b.dataset.onglet as Onglet;
+      ficheArchive = null; // toucher un onglet ramène à sa vue de départ
       render();
       window.scrollTo(0, 0);
     }),
@@ -191,8 +194,11 @@ function renderOnglets() {
       appliquer: appliquerOperation,
       ouvrirVoyage,
     });
-  else if (onglet === "archives") zone.innerHTML = htmlArchives();
-  else
+  else if (onglet === "archives") {
+    // Fiche périmée (Restauration, autre onglet) : son Voyage n'existe plus, retour à la liste.
+    if (ficheArchive !== null && !etat.archived.some((a) => a.id === ficheArchive)) ficheArchive = null;
+    renderArchives({ zone, archives: etat.archived, fiche: ficheArchive, ouvrir: ouvrirFicheArchive });
+  } else
     renderVoyage({
       zone,
       dialog,
@@ -206,30 +212,26 @@ function renderOnglets() {
 }
 
 /**
- * « Ouvrir le voyage » d'un Transfert : l'onglet Voyage s'il est actif.
- * Pour un Voyage archivé, l'onglet Archives (sa fiche arrive avec BUD.17).
+ * « Ouvrir le voyage » d'un Transfert : l'onglet Voyage s'il est actif, la
+ * fiche du Voyage archivé sinon.
  */
 function ouvrirVoyage(t: Transfert) {
-  onglet = !t.archive && etat.trip?.id === t.voyageId ? "voyage" : "archives";
+  if (!t.archive && etat.trip?.id === t.voyageId) {
+    onglet = "voyage";
+    ficheArchive = null;
+  } else {
+    onglet = "archives";
+    ficheArchive = t.voyageId;
+  }
   render();
   window.scrollTo(0, 0);
 }
 
-/** La liste des Voyages archivés ; leur fiche arrive avec BUD.17. */
-function htmlArchives(): string {
-  if (etat.archived.length === 0)
-    return `<section class="card"><p class="empty">Aucun voyage archivé.</p></section>`;
-  const liste = [...etat.archived]
-    .reverse()
-    .map(
-      (a) => `
-      <li class="entry">
-        <div><span class="note">${esc(a.name)}</span><span class="hint">${fmtDate(a.start)} → ${fmtDate(a.end)}</span></div>
-        <div class="amt"><span class="hint">archivé le ${fmtDate(a.archivedAt)}</span></div>
-      </li>`,
-    )
-    .join("");
-  return `<ul class="card list">${liste}</ul>`;
+/** Ouvre la fiche d'un Voyage archivé, ou revient à la liste (`null`). N'écrit rien. */
+function ouvrirFicheArchive(id: string | null) {
+  ficheArchive = id;
+  render();
+  window.scrollTo(0, 0);
 }
 
 // ---------- écran Sauvegarde (⚙) ----------

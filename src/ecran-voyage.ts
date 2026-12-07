@@ -12,6 +12,7 @@ import { esc } from "./html";
 import { dateSaisie, jourDuChamp } from "./jour";
 import {
   ajouterEntreeVoyage,
+  auCentime,
   balanceDeFin,
   modifierEntreeVoyage,
   supprimerEntreeVoyage,
@@ -151,7 +152,10 @@ function renderActif(ctx: ContexteVoyage, t: Voyage) {
   const s = summarize(t, todayYmd());
   const rate = t.rate.value;
   const both = (local: number) => `${money(local * rate, t.foreign)} <small>${money(local, LOCAL)}</small>`;
-  const neg = s.balanceLocal < 0;
+  // Rouge si l'un des deux montants affichés (devise étrangère ou CAD) est
+  // négatif après l'arrondi d'affichage au centime : −0,004 $ s'affiche 0,00 $
+  // et n'est pas rouge, mais un montant qui montre un signe moins l'est toujours.
+  const neg = auCentime(s.balanceLocal) < 0 || auCentime(s.balanceForeign) < 0;
 
   let perDay = "";
   if (s.phase === "after") {
