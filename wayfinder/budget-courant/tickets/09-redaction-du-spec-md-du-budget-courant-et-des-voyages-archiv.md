@@ -2,7 +2,8 @@
 title: Rédaction du SPEC.md du Budget courant et des Voyages archivés
 labels: [wayfinder:spec]
 status: open
-assignee:
+assignee: claude:wayfinder
+claimed-at: 2026-12-07T13:03:44Z
 blocked-by: []
 ---
 
