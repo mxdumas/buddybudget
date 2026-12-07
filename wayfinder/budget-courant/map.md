@@ -27,10 +27,10 @@ Un SPEC.md et un GLOSSARY.md à jour qui décrivent sans ambiguïté le Budget c
 - [Navigation : Budget courant, Voyage actif et Voyages archivés](tickets/04-navigation-budget-courant-voyage-actif-et-voyages-archives.md) (BUD.04) : trois onglets en bas (Budget par défaut, Voyage, Archives) ; Transferts mêlés à la liste du Budget courant avec l'icône ⇄ ; nom du Voyage obligatoire et modifiable tant qu'il est actif (le Voyage migré s'appelle « Voyage USD ») ; prélèvement au-delà du Budget courant permis avec avertissement ; Voyage archivé en lecture seule avec son bilan.
 - [Protection des données contre la perte du stockage local](tickets/06-protection-des-donnees-contre-la-perte-du-stockage-local.md) (BUD.06) : `persist()` à chaque lancement ; Sauvegarde JSON complète et versionnée, partagée (Drive…) ou téléchargée, depuis un écran ⚙ ; Restauration qui remplace tout, lit tous les anciens formats et propose de sauvegarder d'abord ; Rappel de sauvegarde après 7 jours de changements et à la fin d'un Voyage ; on garde le localStorage ; tout sort avant la version qui migre.
 - [Sort d'un Voyage archivé : suppression, correction, réouverture](tickets/07-sort-d-un-voyage-archive-suppression-correction-reouverture.md) (BUD.07) : un Voyage archivé est définitif (ni suppression, ni correction, ni réouverture) ; une erreur se règle par un Achat ou une Recharge dans le Budget courant ; un Voyage actif se supprime après confirmation (nombre d'entrées, Sauvegarde proposée), avec tous ses Transferts.
+- [Schéma de stockage et versionnage du format](tickets/08-schema-de-stockage-et-versionnage-du-format.md) (BUD.08) : une clé `buddybudget.data` avec `version` (l'ancien `buddybudget.trip` = v1), migrations enchaînées par un point d'entrée unique, copie avant migration, Sauvegarde en enveloppe fixe `{app, savedAt, data}`, données de l'appareil dans une clé à part, jamais d'écriture sur l'illisible ; ADR 0001.
 
 ## Not yet specified
 
-- La rédaction finale du SPEC.md, qui rassemble toutes les décisions.
 
 ## Out of scope
 
