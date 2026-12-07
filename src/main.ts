@@ -1,7 +1,11 @@
 import "./style.css";
 import { CURRENCIES, summarize, toLocal, type Currency, type Entry, type Trip } from "./budget";
 import { fetchRate } from "./rates";
-import { loadTrip, saveTrip, type ErreurChargement } from "./storage";
+import { lireAppareil, noterSauvegarde } from "./appareil";
+import { assurerStockagePersistant, etatStockagePersistant, type EtatPersistance } from "./persistance";
+import { fichierDeSauvegarde } from "./sauvegarde";
+import { sauvegarder } from "./sauvegarder";
+import { donneesStockees, loadTrip, saveTrip, type ErreurChargement } from "./storage";
 
 const app = document.querySelector<HTMLElement>("#app")!;
 const dialog = document.querySelector<HTMLDialogElement>("#dialog")!;
@@ -9,6 +13,9 @@ const dialog = document.querySelector<HTMLDialogElement>("#dialog")!;
 const lecture = loadTrip();
 let trip: Trip | null = lecture.ok ? lecture.etat : null;
 let online = navigator.onLine;
+/** L'écran ⚙ se superpose à l'écran du Voyage (ou de démarrage) jusqu'au retour. */
+let ecran: "voyage" | "sauvegarde" = "voyage";
+let sauvegardeEnCours = false;
 
 // ---------- utilitaires ----------
 
@@ -35,6 +42,15 @@ const parseAmount = (v: FormDataEntryValue | null) => Number(String(v ?? "").rep
 const currencyOptions = (selected: Currency) =>
   CURRENCIES.map((c) => `<option ${c === selected ? "selected" : ""}>${c}</option>`).join("");
 
+const boutonSauvegarde = `<button class="icone" id="ouvrir-sauvegarde" aria-label="Sauvegarde" title="Sauvegarde">⚙</button>`;
+
+function brancherBoutonSauvegarde() {
+  app.querySelector("#ouvrir-sauvegarde")!.addEventListener("click", () => {
+    ecran = "sauvegarde";
+    render();
+  });
+}
+
 function persist() {
   saveTrip(trip);
   render();
@@ -60,7 +76,7 @@ async function refreshRate() {
 function renderSetup() {
   const today = todayYmd();
   app.innerHTML = `
-    <header class="top"><h1>BuddyBudget</h1></header>
+    <header class="top"><h1>BuddyBudget</h1>${boutonSauvegarde}</header>
     <form id="setup" class="card stack">
       <h2>Nouveau voyage</h2>
       <div class="row">
@@ -81,6 +97,7 @@ function renderSetup() {
       <button class="primary" type="submit">Démarrer</button>
     </form>`;
 
+  brancherBoutonSauvegarde();
   const form = app.querySelector<HTMLFormElement>("#setup")!;
   const local = form.elements.namedItem("local") as HTMLSelectElement;
   const foreign = form.elements.namedItem("foreign") as HTMLSelectElement;
@@ -184,7 +201,10 @@ function renderMain(t: Trip) {
   app.innerHTML = `
     <header class="top">
       <h1>BuddyBudget</h1>
-      <span class="hint">${fmtDate(t.start)} → ${fmtDate(t.end)}</span>
+      <div class="top-droite">
+        <span class="hint">${fmtDate(t.start)} → ${fmtDate(t.end)}</span>
+        ${boutonSauvegarde}
+      </div>
     </header>
     <section class="card balance ${neg ? "neg" : ""}">
       <span class="label">Balance</span>
@@ -207,6 +227,7 @@ function renderMain(t: Trip) {
     </section>
     <button class="danger" id="end-trip">Terminer le voyage</button>`;
 
+  brancherBoutonSauvegarde();
   app.querySelector("#add-purchase")!.addEventListener("click", () => openEntry(t, "purchase"));
   app.querySelector("#add-topup")!.addEventListener("click", () => openEntry(t, "topup"));
   app.querySelector("#edit-rate")!.addEventListener("click", () => openRate(t));
@@ -309,6 +330,61 @@ function openRate(t: Trip) {
   dialog.showModal();
 }
 
+// ---------- écran Sauvegarde (⚙) ----------
+
+const lignePersistance = (etat: EtatPersistance) =>
+  `Stockage persistant : ${etat === undefined ? "inconnu sur ce navigateur" : etat ? "accordé" : "non accordé"}`;
+
+function renderSauvegarde() {
+  const { derniereSauvegarde } = lireAppareil();
+  app.innerHTML = `
+    <header class="top"><button class="lien" id="retour">‹ Retour</button></header>
+    <section class="card stack">
+      <h2>Sauvegarde</h2>
+      <p>Un fichier avec toutes les données de l'app, à ranger hors du téléphone (Drive, courriel…).</p>
+      <button class="primary" id="sauvegarder" ${sauvegardeEnCours ? "disabled" : ""}>Sauvegarder</button>
+      <p class="hint">Dernière sauvegarde : ${
+        derniereSauvegarde
+          ? new Date(derniereSauvegarde).toLocaleString("fr-CA", { dateStyle: "long", timeStyle: "short" })
+          : "jamais"
+      }</p>
+    </section>
+    <!-- BUD.12 : Restaurer -->
+    <p class="hint" id="persistance">Stockage persistant : …</p>`;
+
+  app.querySelector("#retour")!.addEventListener("click", () => {
+    ecran = "voyage";
+    render();
+  });
+  app.querySelector("#sauvegarder")!.addEventListener("click", surSauvegarder);
+  // Attendre la demande du lancement, pour ne pas afficher un état qu'elle va changer.
+  demandePersistance.then(etatStockagePersistant).then((etat) => {
+    const ligne = app.querySelector("#persistance");
+    if (ligne) ligne.textContent = lignePersistance(etat);
+  });
+}
+
+async function surSauvegarder() {
+  if (sauvegardeEnCours) return;
+  // Tout se prépare sans attendre : le partage exige le geste du parent encore frais.
+  const maintenant = new Date();
+  let fichier: File;
+  try {
+    fichier = fichierDeSauvegarde(donneesStockees(), maintenant);
+  } catch {
+    alert("Impossible de lire les données à sauvegarder.");
+    return;
+  }
+  sauvegardeEnCours = true;
+  app.querySelector<HTMLButtonElement>("#sauvegarder")!.disabled = true;
+  try {
+    await sauvegarder(fichier, maintenant, noterSauvegarde);
+  } finally {
+    sauvegardeEnCours = false;
+    render();
+  }
+}
+
 // ---------- écran d'erreur de lecture ----------
 
 const MESSAGES_ERREUR: Record<ErreurChargement["type"], string> = {
@@ -338,9 +414,13 @@ function renderErreur(erreur: ErreurChargement) {
 // ---------- démarrage ----------
 
 function render() {
-  if (trip) renderMain(trip);
+  if (ecran === "sauvegarde") renderSauvegarde();
+  else if (trip) renderMain(trip);
   else renderSetup();
 }
+
+// Sans invite, à chaque lancement, même sur l'écran d'erreur : protège ce qui est stocké.
+const demandePersistance = assurerStockagePersistant();
 
 if (lecture.ok) {
   render();

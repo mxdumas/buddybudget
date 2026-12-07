@@ -1,0 +1,49 @@
+// Données propres à l'appareil, sous `buddybudget.device` (ADR 0001) : hors des
+// données de l'app, hors Sauvegarde, sans version.
+//
+// Ce ne sont pas les données du parent : une valeur illisible est simplement
+// ignorée, et l'écriture n'est pas soumise au verrou de `storage`.
+//
+// Pour le Rappel de sauvegarde (BUD.13) : ajouter ses champs à `Appareil`
+// (marqueur « changé depuis », fermeture jusqu'au lendemain) et leurs
+// fonctions `noter…`, qui passent toutes par `modifier`.
+
+const KEY = "buddybudget.device";
+
+export interface Appareil {
+  /** Date de la dernière Sauvegarde réussie, ISO 8601. */
+  derniereSauvegarde?: string;
+}
+
+export function lireAppareil(): Appareil {
+  const brut = lireBrut();
+  const appareil: Appareil = { ...brut };
+  if (!estDate(brut.derniereSauvegarde)) delete appareil.derniereSauvegarde;
+  return appareil;
+}
+
+export function noterSauvegarde(quand: Date): void {
+  modifier({ derniereSauvegarde: quand.toISOString() });
+}
+
+/** Fusionne les champs donnés avec ceux déjà enregistrés (y compris ceux qu'on ne connaît pas). */
+function modifier(champs: Partial<Appareil>): void {
+  try {
+    localStorage.setItem(KEY, JSON.stringify({ ...lireBrut(), ...champs }));
+  } catch {
+    // Stockage plein ou inaccessible : la date de Sauvegarde n'est qu'une aide.
+  }
+}
+
+const estDate = (x: unknown): x is string => typeof x === "string" && !Number.isNaN(Date.parse(x));
+
+function lireBrut(): Record<string, unknown> {
+  try {
+    const valeur: unknown = JSON.parse(localStorage.getItem(KEY) ?? "{}");
+    return typeof valeur === "object" && valeur !== null && !Array.isArray(valeur)
+      ? (valeur as Record<string, unknown>)
+      : {};
+  } catch {
+    return {};
+  }
+}
