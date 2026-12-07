@@ -69,6 +69,12 @@ function persister(origine: "parent" | "automatique" = "parent") {
   render();
 }
 
+/** Le nouvel état rendu par une opération pure (`operations.ts`) : il remplace l'ancien, puis s'écrit. */
+function appliquerOperation(nouvel: EtatV2) {
+  etat = nouvel;
+  persister();
+}
+
 function appliquer(c: Chargement) {
   if (!c.ok) {
     mode = { type: "erreur", erreur: c.erreur };
@@ -161,14 +167,11 @@ function renderOnglets() {
       zone,
       dialog,
       etat,
-      appliquer: (nouvel) => {
-        etat = nouvel;
-        persister();
-      },
+      appliquer: appliquerOperation,
       ouvrirVoyage,
     });
   else if (onglet === "archives") zone.innerHTML = htmlArchives();
-  else renderVoyage({ zone, dialog, etat, online, persister: () => persister(), redessiner: render });
+  else renderVoyage({ zone, dialog, etat, online, persister: () => persister(), appliquer: appliquerOperation, redessiner: render });
 }
 
 /**

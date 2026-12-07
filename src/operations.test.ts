@@ -1,7 +1,15 @@
 import { describe, expect, it } from "vitest";
 import { balanceBudget } from "./courant";
 import { etatVide, type EtatV2 } from "./format";
-import { ajouterEntreeBudget, modifierEntreeBudget, modifierSoldeDepart, supprimerEntreeBudget } from "./operations";
+import {
+  ajouterEntreeBudget,
+  ajouterEntreeVoyage,
+  modifierEntreeBudget,
+  modifierEntreeVoyage,
+  modifierSoldeDepart,
+  supprimerEntreeBudget,
+  supprimerEntreeVoyage,
+} from "./operations";
 
 const base = (): EtatV2 => ({
   ...etatVide(),
@@ -120,5 +128,79 @@ describe("les opérations ne touchent qu'au Budget courant", () => {
     expect(apres.trip).toBe(avant.trip);
     expect(apres.archived).toBe(avant.archived);
     expect(apres.version).toBe(2);
+  });
+});
+
+// ---------- entrées d'un Voyage actif ----------
+
+const avecVoyage = (): EtatV2 => ({
+  ...etatVide(),
+  trip: {
+    id: "t",
+    name: "Paris",
+    start: "2027-03-01",
+    end: "2027-03-10",
+    foreign: "EUR",
+    rate: { value: 0.66, fetchedAt: "2026-12-06T15:42:10.123Z", manual: false },
+    withdrawal: 0,
+    contribution: 100,
+    createdAt: "2026-12-01T15:00:00.000Z",
+    entries: [
+      { id: "v", kind: "purchase", amount: 10, currency: "EUR", rate: 0.5, note: "Vieux", date: "2026-12-02T03:30:00.000Z" },
+      { id: "r", kind: "topup", amount: 20, currency: "CAD", rate: 0.5, note: "", date: "2026-12-03T17:00:00.000Z", source: "exterieur" },
+    ],
+  },
+});
+
+describe("ajouterEntreeVoyage", () => {
+  it("un Achat prend le Taux courant, sans source, et rend un nouvel état", () => {
+    const avant = avecVoyage();
+    const copie = figer(avant);
+    const apres = ajouterEntreeVoyage(avant, { id: "n", kind: "purchase", amount: 4, currency: "EUR", note: " Pain ", date: "2026-12-04T17:00:00.000Z" });
+    expect(avant).toEqual(copie);
+    expect(apres.trip!.entries.at(-1)).toEqual({ id: "n", kind: "purchase", amount: 4, currency: "EUR", rate: 0.66, note: "Pain", date: "2026-12-04T17:00:00.000Z" });
+    expect(apres.archived).toBe(avant.archived);
+    expect(apres.budget).toBe(avant.budget);
+  });
+
+  it("une Recharge vient de l'extérieur", () => {
+    const apres = ajouterEntreeVoyage(avecVoyage(), { id: "n", kind: "topup", amount: 5, currency: "CAD", note: "", date: "2026-12-04T17:00:00.000Z" });
+    expect(apres.trip!.entries.at(-1)!.source).toBe("exterieur");
+  });
+
+  it("refuse sans Voyage actif, un montant invalide, une devise hors du Voyage, une date illisible", () => {
+    const s = { id: "n", kind: "purchase" as const, amount: 4, currency: "EUR" as const, note: "", date: "2026-12-04T17:00:00.000Z" };
+    expect(() => ajouterEntreeVoyage(etatVide(), s)).toThrow();
+    expect(() => ajouterEntreeVoyage(avecVoyage(), { ...s, amount: 0 })).toThrow();
+    expect(() => ajouterEntreeVoyage(avecVoyage(), { ...s, currency: "USD" })).toThrow();
+    expect(() => ajouterEntreeVoyage(avecVoyage(), { ...s, date: "" })).toThrow();
+    expect(() => ajouterEntreeVoyage(avecVoyage(), { ...s, id: "v" })).toThrow();
+  });
+});
+
+describe("modifierEntreeVoyage", () => {
+  it("change montant, devise, note et date ; le Taux figé, le type et la source restent", () => {
+    const avant = avecVoyage();
+    const copie = figer(avant);
+    const apres = modifierEntreeVoyage(avant, "r", { amount: 30, currency: "EUR", note: "Mamie", date: "2026-12-05T17:00:00.000Z" });
+    expect(avant).toEqual(copie);
+    expect(apres.trip!.entries[1]).toEqual({ id: "r", kind: "topup", amount: 30, currency: "EUR", rate: 0.5, note: "Mamie", date: "2026-12-05T17:00:00.000Z", source: "exterieur" });
+    expect(apres.trip!.entries[0]).toBe(avant.trip!.entries[0]);
+  });
+
+  it("refuse une entrée inconnue ou un montant invalide", () => {
+    const s = { amount: 1, currency: "EUR" as const, note: "", date: "2026-12-05T17:00:00.000Z" };
+    expect(() => modifierEntreeVoyage(avecVoyage(), "zz", s)).toThrow();
+    expect(() => modifierEntreeVoyage(avecVoyage(), "v", { ...s, amount: -1 })).toThrow();
+  });
+});
+
+describe("supprimerEntreeVoyage", () => {
+  it("retire l'entrée, sans toucher l'ancien état", () => {
+    const avant = avecVoyage();
+    const copie = figer(avant);
+    expect(supprimerEntreeVoyage(avant, "v").trip!.entries.map((e) => e.id)).toEqual(["r"]);
+    expect(avant).toEqual(copie);
+    expect(() => supprimerEntreeVoyage(avant, "zz")).toThrow();
   });
 });

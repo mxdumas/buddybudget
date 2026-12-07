@@ -41,3 +41,21 @@ describe("jourDuChamp", () => {
     expect(jourDuChamp(instantDuJour("2026-02-28"))).toBe("2026-02-28");
   });
 });
+
+describe("sous America/Montreal (fuseau fixé par npm test)", () => {
+  it("le fuseau est bien fixé", () => {
+    expect(new Date("2026-12-07T12:00:00.000Z").getTimezoneOffset()).toBe(300);
+  });
+
+  it("une entrée v1 à 03 h 30 Z le 2 déc. tombe la veille, le 1er déc., en heure locale", () => {
+    expect(jourDuChamp("2026-12-02T03:30:00.000Z")).toBe("2026-12-01");
+    // Gardée telle quelle si le jour affiché ne change pas ; midi local sinon.
+    expect(dateSaisie("2026-12-01", "2026-12-02T03:30:00.000Z")).toBe("2026-12-02T03:30:00.000Z");
+    expect(dateSaisie("2026-12-02", "2026-12-02T03:30:00.000Z")).toBe("2026-12-02T17:00:00.000Z");
+  });
+
+  it("midi local, en été comme en hiver", () => {
+    expect(instantDuJour("2026-07-01")).toBe("2026-07-01T16:00:00.000Z");
+    expect(instantDuJour("2026-12-07")).toBe("2026-12-07T17:00:00.000Z");
+  });
+});

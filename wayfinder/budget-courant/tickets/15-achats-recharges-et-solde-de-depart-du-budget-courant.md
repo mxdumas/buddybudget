@@ -30,6 +30,8 @@ Choix notables :
 - Tri : à instant égal (plusieurs saisies le même jour, toutes à midi), la dernière saisie passe en premier (liste inversée puis tri stable). Même règle dans la liste du Voyage.
 - Les dates des listes (Budget et Voyage) s'affichent sans l'heure : un jour choisi vaut midi, l'heure n'aurait pas de sens.
 - « Ouvrir le voyage » : onglet Voyage si le Transfert vient du Voyage actif ; onglet Archives pour un Voyage archivé, en attendant sa fiche (BUD.17).
+- Les Achats et Recharges d'un Voyage passent aussi par des opérations pures (`ajouterEntreeVoyage`, `modifierEntreeVoyage`, `supprimerEntreeVoyage`) : Taux courant à l'ajout, Taux figé, type et source gardés à la modification. Une saisie refusée laisse le dialogue ouvert, avec la saisie.
+- `npm test` fixe le fuseau (`TZ=America/Montreal`) pour que les tests de dates soient reproductibles.
 - Le Solde de départ refuse un champ vide (0 doit être saisi), admet zéro et négatif.
 - Aucun changement de schéma.
 

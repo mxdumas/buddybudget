@@ -3,12 +3,13 @@
 // étrangère, apport) : le prélèvement sur le Budget courant arrive avec BUD.18,
 // « Terminer le voyage » avec BUD.16.
 
-import { fmtDate, money, parseAmount, todayYmd } from "./affichage";
+import { fmtDate, LIBELLES_ENTREE, money, parseAmount, todayYmd } from "./affichage";
 import { budgetInitial, summarize, toLocal } from "./budget";
 import { htmlBalanceBudget } from "./ecran-budget";
 import { DEVISES_ETRANGERES, LOCAL, type Currency, type EntreeVoyage, type EtatV2, type Voyage } from "./format";
 import { esc } from "./html";
 import { dateSaisie, jourDuChamp } from "./jour";
+import { ajouterEntreeVoyage, modifierEntreeVoyage, supprimerEntreeVoyage } from "./operations";
 import { fetchRate } from "./rates";
 
 export interface ContexteVoyage {
@@ -19,6 +20,8 @@ export interface ContexteVoyage {
   online: boolean;
   /** Écrit l'état (déjà modifié) et redessine. */
   persister: () => void;
+  /** Écrit un nouvel état (rendu par `operations.ts`) et redessine. */
+  appliquer: (nouvel: EtatV2) => void;
   /** Redessine sans écrire. */
   redessiner: () => void;
 }
@@ -254,14 +257,14 @@ function openRename(ctx: ContexteVoyage, t: Voyage) {
 
 function openEntry(ctx: ContexteVoyage, t: Voyage, kind: EntreeVoyage["kind"], existing?: EntreeVoyage) {
   const { dialog } = ctx;
-  const label = kind === "purchase" ? "Achat" : "Recharge";
+  const libelle = LIBELLES_ENTREE[kind];
   const cur = existing?.currency ?? (kind === "purchase" ? t.foreign : LOCAL);
   const currencies = [t.foreign, LOCAL].filter((c, i, a) => a.indexOf(c) === i);
   dialog.innerHTML = `
-    <form method="dialog" class="stack">
-      <h2>${existing ? `Modifier ${label.toLowerCase()}` : label}</h2>
+    <form class="stack" id="form-entree">
+      <h2>${esc(existing ? `Modifier ${libelle.defini}` : libelle.nom)}</h2>
       <div class="row amount-row">
-        <label>Montant<input type="number" name="amount" inputmode="decimal" step="0.01" min="0" required value="${esc(existing?.amount ?? "")}" /></label>
+        <label>Montant<input type="number" name="amount" inputmode="decimal" step="0.01" min="0.01" required value="${esc(existing?.amount ?? "")}" /></label>
         <label>Devise<select name="currency">${currencies.map((c) => `<option ${c === cur ? "selected" : ""}>${esc(c)}</option>`).join("")}</select></label>
       </div>
       <label>Note (facultatif)<input type="text" name="note" maxlength="80" value="${esc(existing?.note ?? "")}" /></label>
@@ -272,45 +275,51 @@ function openEntry(ctx: ContexteVoyage, t: Voyage, kind: EntreeVoyage["kind"], e
         <button class="primary" type="submit">Enregistrer</button>
       </div>
     </form>`;
-  const form = dialog.querySelector("form")!;
+  const form = dialog.querySelector<HTMLFormElement>("#form-entree")!;
   dialog.querySelector("#cancel")!.addEventListener("click", () => dialog.close());
   dialog.querySelector("#del")?.addEventListener("click", () => {
-    if (!existing || !confirm("Supprimer cette entrée ?")) return;
-    t.entries = t.entries.filter((x) => x.id !== existing.id);
-    dialog.close();
-    ctx.persister();
+    if (!existing || !confirm(`Supprimer ${libelle.demonstratif} ?`)) return;
+    tenter(ctx, () => supprimerEntreeVoyage(ctx.etat, existing.id));
   });
-  form.addEventListener("submit", () => {
+  form.addEventListener("submit", (ev) => {
+    ev.preventDefault();
     const f = new FormData(form);
-    const amount = parseAmount(f.get("amount"));
-    if (!(amount > 0)) return;
-    let date: string;
-    try {
-      // Aujourd'hui par défaut ; un jour inchangé garde l'instant d'origine.
-      date = dateSaisie(String(f.get("date") ?? ""), existing?.date);
-    } catch {
-      return alert("Date invalide.");
-    }
-    const data = {
-      amount,
-      currency: String(f.get("currency")) as Currency,
-      note: String(f.get("note") ?? "").trim(),
-      date,
-    };
-    if (existing) Object.assign(existing, data);
-    else
-      t.entries.push({
-        id: crypto.randomUUID(),
-        kind,
-        rate: t.rate.value,
-        ...data,
-        // Une Recharge vient de l'extérieur ; la source « Budget courant » arrive avec BUD.19.
-        ...(kind === "topup" ? { source: "exterieur" as const } : {}),
-      });
-    ctx.persister();
+    tenter(ctx, () => {
+      const amount = parseAmount(f.get("amount"));
+      if (!(amount > 0)) throw new Error("Le montant doit être plus grand que zéro.");
+      let date: string;
+      try {
+        // Aujourd'hui par défaut ; un jour inchangé garde l'instant d'origine.
+        date = dateSaisie(String(f.get("date") ?? ""), existing?.date);
+      } catch {
+        throw new Error("Date invalide.");
+      }
+      const saisie = {
+        amount,
+        currency: String(f.get("currency")) as Currency,
+        note: String(f.get("note") ?? ""),
+        date,
+      };
+      return existing
+        ? modifierEntreeVoyage(ctx.etat, existing.id, saisie)
+        : ajouterEntreeVoyage(ctx.etat, { id: crypto.randomUUID(), kind, ...saisie });
+    });
   });
   dialog.showModal();
   dialog.querySelector<HTMLInputElement>("input[name=amount]")!.focus();
+}
+
+/** Applique une opération ; une saisie refusée laisse le dialogue ouvert, avec la saisie, et n'écrit rien. */
+function tenter(ctx: ContexteVoyage, operation: () => EtatV2): void {
+  let nouvel: EtatV2;
+  try {
+    nouvel = operation();
+  } catch (e) {
+    alert(e instanceof Error ? e.message : "Saisie invalide.");
+    return;
+  }
+  ctx.dialog.close();
+  ctx.appliquer(nouvel);
 }
 
 function openRate(ctx: ContexteVoyage, t: Voyage) {

@@ -7,7 +7,7 @@
 // L'écran ne modifie jamais l'état : il passe le nouvel état rendu par
 // `operations.ts` à `appliquer`, qui l'écrit.
 
-import { fmtDate, money, parseAmount, todayYmd } from "./affichage";
+import { fmtDate, LIBELLES_ENTREE, money, parseAmount, todayYmd } from "./affichage";
 import { balanceBudget, lignesBudget, type LigneBudget, type Mouvement, type Transfert } from "./courant";
 import { LOCAL, type EntreeBudget, type EtatV2 } from "./format";
 import { esc } from "./html";
@@ -31,8 +31,6 @@ export const LIBELLES_MOUVEMENT: Record<Mouvement, string> = {
   deficit: "Déficit reporté",
 };
 
-const LIBELLES_ENTREE: Record<EntreeBudget["kind"], string> = { purchase: "Achat", topup: "Recharge" };
-
 const signe = (n: number) => (n < 0 ? "−" : "+");
 
 function ligne(l: LigneBudget, i: number): string {
@@ -41,7 +39,7 @@ function ligne(l: LigneBudget, i: number): string {
     return `
       <li class="entry ${esc(e.kind)}" data-entree="${esc(e.id)}">
         <div>
-          <span class="note">${esc(e.note) || esc(LIBELLES_ENTREE[e.kind])}</span>
+          <span class="note">${esc(e.note) || esc(LIBELLES_ENTREE[e.kind].nom)}</span>
           <span class="hint">${fmtDate(e.date)}</span>
         </div>
         <div class="amt"><span>${e.kind === "purchase" ? "−" : "+"} ${money(e.amount, LOCAL)}</span></div>
@@ -124,7 +122,7 @@ function ouvrirEntree(ctx: ContexteBudget, kind: EntreeBudget["kind"], existante
   const jour = existante ? jourDuChamp(existante.date) : todayYmd();
   dialog.innerHTML = `
     <form class="stack" id="form-entree">
-      <h2>${existante ? `Modifier ${esc(libelle.toLowerCase())}` : esc(libelle)}</h2>
+      <h2>${esc(existante ? `Modifier ${libelle.defini}` : libelle.nom)}</h2>
       <label>Montant (${esc(LOCAL)})<input type="number" name="amount" inputmode="decimal" step="0.01" min="0.01" required value="${esc(existante?.amount ?? "")}" /></label>
       <label>Note (facultatif)<input type="text" name="note" maxlength="80" value="${esc(existante?.note ?? "")}" /></label>
       <label>Date<input type="date" name="date" required value="${esc(jour)}" /></label>
@@ -137,7 +135,7 @@ function ouvrirEntree(ctx: ContexteBudget, kind: EntreeBudget["kind"], existante
   const form = dialog.querySelector<HTMLFormElement>("#form-entree")!;
   dialog.querySelector("#annuler")!.addEventListener("click", () => dialog.close());
   dialog.querySelector("#supprimer")?.addEventListener("click", () => {
-    if (!existante || !confirm(`Supprimer cette ${libelle.toLowerCase()} ?`)) return;
+    if (!existante || !confirm(`Supprimer ${libelle.demonstratif} ?`)) return;
     tenter(ctx, () => supprimerEntreeBudget(ctx.etat, existante.id));
   });
   form.addEventListener("submit", (ev) => {
