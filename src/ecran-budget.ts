@@ -4,8 +4,9 @@
 // supprimer ; toucher le Solde de départ l'ouvre ; toucher un Transfert
 // ouvre un dialogue qui renvoie à son Voyage.
 //
-// L'écran ne modifie jamais l'état : il passe le nouvel état rendu par
-// `operations.ts` à `appliquer`, qui l'écrit.
+// L'écran ne modifie jamais l'état : il passe une opération de
+// `operations.ts` à `appliquer`, qui la calcule sur l'état courant au moment
+// de l'enregistrement (pas sur celui de l'ouverture du dialogue) et l'écrit.
 
 import { auCentimeSur } from "./argent";
 import { fmtDate, LIBELLES_ENTREE, money, parseAmount, todayYmd } from "./affichage";
@@ -18,14 +19,19 @@ import {
   modifierEntreeBudget,
   modifierSoldeDepart,
   supprimerEntreeBudget,
+  type Operation,
 } from "./operations";
 
 export interface ContexteBudget {
   zone: HTMLElement;
   dialog: HTMLDialogElement;
   etat: EtatV2;
-  /** Écrit le nouvel état et redessine. */
-  appliquer: (nouvel: EtatV2) => void;
+  /**
+   * Calcule l'opération sur l'état courant, ferme le dialogue, écrit et
+   * redessine. Une saisie refusée lève son erreur : rien n'est écrit. Rend
+   * vrai si l'écriture a réussi.
+   */
+  appliquer: (operation: Operation) => boolean;
   /** « Ouvrir le voyage » d'un Transfert. */
   ouvrirVoyage: (t: Transfert) => void;
 }
@@ -109,17 +115,12 @@ export function renderBudget(ctx: ContexteBudget): void {
 // ---------- dialogues ----------
 
 /** Applique une opération ; une saisie refusée ne ferme pas le dialogue et n'écrit rien. */
-function tenter(ctx: ContexteBudget, operation: () => EtatV2): boolean {
-  let nouvel: EtatV2;
+function tenter(ctx: ContexteBudget, operation: Operation): void {
   try {
-    nouvel = operation();
+    ctx.appliquer(operation);
   } catch (e) {
     alert(e instanceof Error ? e.message : "Saisie invalide.");
-    return false;
   }
-  ctx.dialog.close();
-  ctx.appliquer(nouvel);
-  return true;
 }
 
 function ouvrirEntree(ctx: ContexteBudget, kind: EntreeBudget["kind"], existante?: EntreeBudget) {
@@ -142,20 +143,20 @@ function ouvrirEntree(ctx: ContexteBudget, kind: EntreeBudget["kind"], existante
   dialog.querySelector("#annuler")!.addEventListener("click", () => dialog.close());
   dialog.querySelector("#supprimer")?.addEventListener("click", () => {
     if (!existante || !confirm(`Supprimer ${libelle.demonstratif} ?`)) return;
-    tenter(ctx, () => supprimerEntreeBudget(ctx.etat, existante.id));
+    tenter(ctx, (etat) => supprimerEntreeBudget(etat, existante.id));
   });
   form.addEventListener("submit", (ev) => {
     ev.preventDefault();
     const f = new FormData(form);
-    tenter(ctx, () => {
+    tenter(ctx, (etat) => {
       const saisie = {
         amount: parseAmount(f.get("amount")),
         note: String(f.get("note") ?? ""),
         date: dateSaisie(String(f.get("date") ?? ""), existante?.date),
       };
       return existante
-        ? modifierEntreeBudget(ctx.etat, existante.id, saisie)
-        : ajouterEntreeBudget(ctx.etat, { id: crypto.randomUUID(), kind, ...saisie });
+        ? modifierEntreeBudget(etat, existante.id, saisie)
+        : ajouterEntreeBudget(etat, { id: crypto.randomUUID(), kind, ...saisie });
     });
   });
   dialog.showModal();
@@ -182,7 +183,7 @@ function ouvrirSoldeDepart(ctx: ContexteBudget) {
     if (texte === "") return alert("Saisissez un montant (0 si rien).");
     const solde = parseAmount(texte);
     if (solde === ctx.etat.budget.startBalance) return dialog.close();
-    tenter(ctx, () => modifierSoldeDepart(ctx.etat, solde));
+    tenter(ctx, (etat) => modifierSoldeDepart(etat, solde));
   });
   dialog.showModal();
   dialog.querySelector<HTMLInputElement>("input[name=solde]")!.select();
