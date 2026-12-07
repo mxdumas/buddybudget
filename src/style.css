@@ -36,7 +36,8 @@ body {
 #app {
   max-width: 520px;
   margin: 0 auto;
-  padding: max(16px, env(safe-area-inset-top)) 16px 32px;
+  /* En bas : la place de la barre d'onglets. */
+  padding: max(16px, env(safe-area-inset-top)) 16px calc(96px + env(safe-area-inset-bottom));
   display: flex;
   flex-direction: column;
   gap: 14px;
@@ -137,3 +138,73 @@ button.danger-plein { background: var(--neg); border-color: var(--neg); color: #
 .rappel p { margin: 0; flex: 1; font-size: 0.9rem; }
 .rappel-actions { display: flex; align-items: center; gap: 8px; }
 .rappel-actions button.primary { padding: 8px 12px; }
+
+/* ---------- barre d'onglets ---------- */
+.onglets {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 10;
+  display: flex;
+  justify-content: center;
+  background: var(--card);
+  border-top: 1px solid var(--line);
+  padding: 6px 8px calc(6px + env(safe-area-inset-bottom));
+}
+.onglet {
+  flex: 1;
+  max-width: 172px;
+  position: relative;
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  padding: 12px 8px;
+}
+.onglet.actif { color: var(--accent); }
+.onglet.actif::after {
+  content: "";
+  position: absolute;
+  left: 30%;
+  right: 30%;
+  bottom: 4px;
+  height: 3px;
+  border-radius: 2px;
+  background: var(--accent);
+}
+.point {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  margin-left: 6px;
+  vertical-align: super;
+  border-radius: 50%;
+  background: var(--accent);
+}
+#contenu { gap: 14px; }
+
+/* ---------- Voyage ---------- */
+.voyage-entete { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
+.nom-voyage { display: flex; align-items: baseline; gap: 8px; color: var(--ink); text-align: left; }
+.nom-voyage span { color: var(--muted); font-size: 0.9rem; }
+.budget-initial { margin: 0; text-align: center; }
+.vide { text-align: center; }
+.vide p { margin: 0; }
+
+/* ---------- Budget courant ---------- */
+.entry.transfert, .entry.solde-depart { cursor: default; }
+.entry.solde-depart { font-weight: 600; }
+
+/* ---------- parcours de migration ---------- */
+.parcours p { margin: 0; }
+.etapes { margin: 0; padding-left: 1.2em; display: flex; flex-direction: column; gap: 16px; }
+
+/* ---------- avis court (données rechargées) ---------- */
+.avis {
+  margin: 0;
+  padding: 10px 14px;
+  border-radius: 12px;
+  font-size: 0.9rem;
+  background: color-mix(in srgb, var(--accent) 12%, var(--card));
+  border: 1px solid var(--line);
+}

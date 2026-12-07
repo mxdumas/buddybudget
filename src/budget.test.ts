@@ -1,11 +1,15 @@
 import { describe, expect, it } from "vitest";
-import { summarize, toLocal, type Trip } from "./budget";
+import { balanceVoyage, budgetInitial, summarize, toLocal } from "./budget";
+import type { Voyage } from "./format";
 
-const trip = (over: Partial<Trip> = {}): Trip => ({
+const trip = (over: Partial<Voyage> = {}): Voyage => ({
+  id: "t",
+  name: "Paris",
   start: "2026-07-01",
   end: "2026-07-10",
-  initialBudget: 1000,
-  local: "CAD",
+  withdrawal: 400,
+  contribution: 600,
+  createdAt: "2026-06-01",
   foreign: "EUR",
   rate: { value: 0.5, fetchedAt: "2026-07-01T00:00:00Z", manual: false },
   entries: [],
@@ -14,10 +18,10 @@ const trip = (over: Partial<Trip> = {}): Trip => ({
 
 describe("toLocal", () => {
   it("keeps a local-currency amount as is", () => {
-    expect(toLocal(trip(), { amount: 20, currency: "CAD", rate: 0.5 })).toBe(20);
+    expect(toLocal({ amount: 20, currency: "CAD", rate: 0.5 })).toBe(20);
   });
   it("converts a foreign amount with the entry's own rate", () => {
-    expect(toLocal(trip(), { amount: 20, currency: "EUR", rate: 0.8 })).toBe(25);
+    expect(toLocal({ amount: 20, currency: "EUR", rate: 0.8 })).toBe(25);
   });
 });
 
@@ -48,7 +52,7 @@ describe("summarize", () => {
   it("adds top-ups to the balance and to the planned budget per day", () => {
     const t = trip({
       entries: [
-        { id: "1", kind: "topup", amount: 200, currency: "CAD", rate: 0.5, note: "", date: "2026-07-03T10:00:00Z" },
+        { id: "1", kind: "topup", amount: 200, currency: "CAD", rate: 0.5, note: "", date: "2026-07-03T10:00:00Z", source: "exterieur" },
       ],
     });
     const s = summarize(t, "2026-07-03");
@@ -85,5 +89,21 @@ describe("summarize", () => {
     const s = summarize(trip({ end: "2026-07-01" }), "2026-07-01");
     expect(s.days).toBe(1);
     expect(s.remainingDays).toBe(1);
+  });
+});
+
+describe("budget initial et Balance", () => {
+  it("le Budget initial est la somme du prélèvement et de l'apport", () => {
+    expect(budgetInitial(trip())).toBe(1000);
+  });
+
+  it("la Balance compte une Recharge puisée dans le Budget courant comme une autre", () => {
+    const t = trip({
+      entries: [
+        { id: "1", kind: "topup", amount: 40, currency: "EUR", rate: 0.5, note: "", date: "2026-07-03", source: "budget" },
+        { id: "2", kind: "purchase", amount: 30, currency: "CAD", rate: 0.5, note: "", date: "2026-07-03" },
+      ],
+    });
+    expect(balanceVoyage(t)).toBe(1050);
   });
 });

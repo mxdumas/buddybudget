@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { lire } from "./format";
+import { etatVide, lire } from "./format";
 import { envelopper, fichierDeSauvegarde, lireSauvegarde, nomDeFichier, serialiser } from "./sauvegarde";
 
 const voyage = {
@@ -69,7 +69,7 @@ describe("fichierDeSauvegarde", () => {
       ok: true,
       savedAt: "2026-12-07T15:04:05.678Z",
       version: 1,
-      etat: null,
+      etat: etatVide(),
     });
   });
 });
@@ -80,7 +80,8 @@ describe("aller-retour", () => {
     ["aucun Voyage (null)", null],
   ])("l'enveloppe relue par lire redonne les mêmes données : %s", (_, data) => {
     const texte = serialiser(envelopper(copie(data), maintenant));
-    expect(lire(JSON.parse(texte).data)).toEqual({ ok: true, version: 1, etat: data });
+    expect(JSON.parse(texte).data).toEqual(data);
+    expect(lire(JSON.parse(texte).data)).toEqual(lire(copie(data)));
   });
 });
 
@@ -90,12 +91,7 @@ describe("lireSauvegarde", () => {
     ["aucun Voyage (null)", null],
   ])("lit une Sauvegarde de l'app : %s", (_, data) => {
     const texte = serialiser(envelopper(copie(data), maintenant));
-    expect(lireSauvegarde(texte)).toEqual({
-      ok: true,
-      savedAt: "2026-12-07T15:04:05.678Z",
-      version: 1,
-      etat: data,
-    });
+    expect(lireSauvegarde(texte)).toEqual({ ...lire(copie(data)), savedAt: "2026-12-07T15:04:05.678Z" });
   });
 
   it.each([

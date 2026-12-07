@@ -10,8 +10,8 @@ const SEPT_JOURS = 7 * 24 * 3_600_000;
  * Visible si les données ont changé depuis la dernière Sauvegarde et que
  * celle-ci a plus de 7 jours ou n'a jamais eu lieu ; ou s'il est forcé (fin d'un
  * Voyage) ; sauf s'il a été fermé aujourd'hui (date locale).
- * Jamais quand il n'y a aucune donnée (`aDesDonnees` faux, ex. après
- * « Terminer » en v1) : sauvegarder un état vide n'a pas de sens, et pourrait
+ * Jamais quand il n'y a aucune donnée (`aDesDonnees` faux : ni Voyage, ni
+ * archive, ni entrée, Solde de départ nul ; voir `courant.aDesDonnees`) : sauvegarder un état vide n'a pas de sens, et pourrait
  * remplacer la dernière bonne Sauvegarde du parent.
  */
 export function afficherRappel(appareil: Appareil, maintenant: Date, aDesDonnees: boolean): boolean {

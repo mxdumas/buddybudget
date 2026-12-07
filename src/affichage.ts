@@ -1,0 +1,23 @@
+// Petits utilitaires d'affichage, partagés par les écrans.
+// `money` et `fmtDate` servent dans du HTML : leur sortie est déjà échappée.
+
+import { esc } from "./html";
+import { jourLocal } from "./jour";
+import type { Currency } from "./format";
+
+export const todayYmd = () => jourLocal(new Date());
+
+export const money = (n: number, c: Currency) =>
+  esc(new Intl.NumberFormat("fr-CA", { style: "currency", currency: c }).format(n));
+
+/** Une date AAAA-MM-JJ (lue à midi local) ou ISO 8601. */
+export const fmtDate = (iso: string, withTime = false) =>
+  esc(
+    new Date(iso.length === 10 ? `${iso}T12:00:00` : iso).toLocaleDateString("fr-CA", {
+      day: "numeric",
+      month: "short",
+      ...(withTime && iso.length > 10 ? { hour: "2-digit", minute: "2-digit" } : {}),
+    }),
+  );
+
+export const parseAmount = (v: FormDataEntryValue | null) => Number(String(v ?? "").replace(",", "."));

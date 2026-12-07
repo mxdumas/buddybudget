@@ -1,357 +1,203 @@
 import "./style.css";
-import { CURRENCIES, summarize, toLocal, type Currency, type Entry, type Trip } from "./budget";
 import { esc } from "./html";
-import { fetchRate, rafraichirTaux } from "./rates";
+import { rafraichirTaux } from "./rates";
 import { fermerRappel, lireAppareil, noterSauvegarde } from "./appareil";
-import { jourLocal } from "./jour";
 import { afficherRappel } from "./rappel";
 import { assurerStockagePersistant, etatStockagePersistant, type EtatPersistance } from "./persistance";
 import { fichierDeSauvegarde } from "./sauvegarde";
 import { type Issue } from "./partage";
 import { lignesDuResume, preparerRestauration, type Preparation } from "./restauration";
 import { sauvegarder } from "./sauvegarder";
-import { donneesStockees, loadTrip, restaurer, saveTrip, type ErreurChargement } from "./storage";
+import {
+  aChangeAilleurs,
+  charger,
+  ConflitEcriture,
+  cleIllisible,
+  sauvegardeAJour,
+  texteStocke,
+  enregistrer,
+  mettreAJour,
+  restaurer,
+  type Changement,
+  type Chargement,
+  type ErreurChargement,
+} from "./storage";
+import { etatVide, VERSION_COURANTE, type EtatV2 } from "./format";
+import { aDesDonnees } from "./courant";
+import { fmtDate } from "./affichage";
+import { htmlBudget } from "./ecran-budget";
+import { renderVoyage } from "./ecran-voyage";
 
 const app = document.querySelector<HTMLElement>("#app")!;
 const dialog = document.querySelector<HTMLDialogElement>("#dialog")!;
 
-const lecture = loadTrip();
-let trip: Trip | null = lecture.ok ? lecture.etat : null;
+/** L'état en mémoire. Pendant le parcours de migration : l'état déjà migré, pas encore écrit. */
+let etat: EtatV2 = etatVide();
 let online = navigator.onLine;
-/** L'écran ⚙ se superpose à l'écran du Voyage (ou de démarrage) jusqu'au retour. */
-let ecran: "voyage" | "sauvegarde" = "voyage";
+
+/**
+ * Ce que montre l'app : l'écran d'erreur de lecture (rien ne s'écrit), le
+ * parcours de migration (rien ne s'écrit avant « Mettre à jour »), ou l'app.
+ */
+type Mode = { type: "erreur"; erreur: ErreurChargement } | { type: "parcours"; version: number } | { type: "app" };
+let mode: Mode = { type: "app" };
+/** Un message court, affiché au prochain rendu puis oublié. */
+let avis: string | null = null;
+const MESSAGE_CONFLIT = "Les données ont changé dans un autre onglet : rechargées.";
+const MESSAGE_V1 = "Les données ont changé depuis la Sauvegarde : refaites-la avant de mettre à jour.";
+
+type Onglet = "budget" | "voyage" | "archives";
+let onglet: Onglet = "budget";
+/** L'écran ⚙ se superpose aux onglets jusqu'au retour. */
+let ecran: "onglets" | "sauvegarde" = "onglets";
 let sauvegardeEnCours = false;
-/** L'app normale a démarré : faux tant que l'écran d'erreur de lecture est affiché. */
-let demarree = false;
+/** Parcours de migration : une Sauvegarde des données actuelles a réussi pendant ce parcours. */
+let texteSauvegardeDuParcours: string | null | undefined;
 
-// ---------- utilitaires ----------
-
-const todayYmd = () => jourLocal(new Date());
-
-// `money` et `fmtDate` servent dans du HTML : leur sortie est déjà échappée.
-const money = (n: number, c: Currency) =>
-  esc(new Intl.NumberFormat("fr-CA", { style: "currency", currency: c }).format(n));
-
-const fmtDate = (iso: string, withTime = false) =>
-  esc(
-    new Date(iso.length === 10 ? `${iso}T12:00:00` : iso).toLocaleDateString("fr-CA", {
-      day: "numeric",
-      month: "short",
-      ...(withTime ? { hour: "2-digit", minute: "2-digit" } : {}),
-    }),
-  );
-
-const parseAmount = (v: FormDataEntryValue | null) => Number(String(v ?? "").replace(",", "."));
-
-const currencyOptions = (selected: Currency) =>
-  CURRENCIES.map((c) => `<option ${c === selected ? "selected" : ""}>${esc(c)}</option>`).join("");
-
-const boutonSauvegarde = `<button class="icone" id="ouvrir-sauvegarde" aria-label="Sauvegarde" title="Sauvegarde">⚙</button>`;
-
-function brancherBoutonSauvegarde() {
-  app.querySelector("#ouvrir-sauvegarde")!.addEventListener("click", () => {
-    ecran = "sauvegarde";
-    render();
-  });
-}
+// ---------- écriture ----------
 
 /** `automatique` : écriture faite par l'app seule (Taux récupéré en fond), qui ne compte pas comme un changement. */
-function persist(origine: "parent" | "automatique" = "parent") {
-  saveTrip(trip, origine);
+function persister(origine: "parent" | "automatique" = "parent") {
+  try {
+    enregistrer(etat, origine);
+  } catch (e) {
+    // Jamais écraser : on relit ce qui est stocké, et la modification refusée est oubliée.
+    if (e instanceof ConflitEcriture) return recharger(MESSAGE_CONFLIT);
+    if (origine === "parent") alert("L'enregistrement a échoué : la dernière modification n'est pas gardée.");
+    return recharger();
+  }
   render();
+}
+
+function appliquer(c: Chargement) {
+  if (!c.ok) {
+    mode = { type: "erreur", erreur: c.erreur };
+    return;
+  }
+  etat = c.etat;
+  mode = c.parcours ? { type: "parcours", version: c.version } : { type: "app" };
+}
+
+/** Relit le stockage et redessine ; un dialogue ouvert (sur l'ancien état) est fermé. */
+function recharger(message?: string) {
+  if (dialog.open) dialog.close();
+  appliquer(charger());
+  avis = message ?? null;
+  render();
+}
+
+/** Au retour sur l'onglet ou à l'événement `storage` : relire si un autre onglet a écrit. */
+function verifierAilleurs() {
+  const quoi = aChangeAilleurs();
+  if (quoi) surChangement(quoi);
+}
+
+/**
+ * `v1` : pendant le parcours, l'ancienne app a écrit dans `buddybudget.trip`.
+ * La Sauvegarde déjà faite ne contient pas ce changement : retour au début du
+ * parcours, avec une nouvelle Sauvegarde exigée.
+ */
+function surChangement(quoi: Changement) {
+  if (quoi === "v1") {
+    texteSauvegardeDuParcours = undefined;
+    return recharger(MESSAGE_V1);
+  }
+  recharger(MESSAGE_CONFLIT);
 }
 
 // ---------- taux ----------
 
 async function refreshRate() {
+  if (mode.type !== "app") return; // rien ne s'écrit hors de l'app normale
   try {
     // Garde contre une Restauration pendant l'attente : `perime` ne touche à rien.
-    if ((await rafraichirTaux(() => trip)) !== "ok") return;
+    if ((await rafraichirTaux(() => etat.trip)) !== "ok") return;
     online = true;
-    persist("automatique");
+    persister("automatique");
   } catch {
     online = false;
     render();
   }
 }
 
-// ---------- écran de démarrage ----------
+// ---------- onglets ----------
 
-function renderSetup() {
-  const today = todayYmd();
+const boutonSauvegarde = `<button class="icone" id="ouvrir-sauvegarde" aria-label="Sauvegarde" title="Sauvegarde">⚙</button>`;
+
+const ONGLETS: [Onglet, string][] = [
+  ["budget", "Budget"],
+  ["voyage", "Voyage"],
+  ["archives", "Archives"],
+];
+
+function renderOnglets() {
   app.innerHTML = `
     <header class="top"><h1>BuddyBudget</h1>${boutonSauvegarde}</header>
-    <form id="setup" class="card stack">
-      <h2>Nouveau voyage</h2>
-      <div class="row">
-        <label>Départ<input type="date" name="start" value="${esc(today)}" required /></label>
-        <label>Retour<input type="date" name="end" value="${esc(today)}" required /></label>
-      </div>
-      <div class="row">
-        <label>Devise locale<select name="local">${currencyOptions("CAD")}</select></label>
-        <label>Devise étrangère<select name="foreign">${currencyOptions("EUR")}</select></label>
-      </div>
-      <label><span>Budget (<span id="budget-cur">CAD</span>)</span>
-        <input type="number" name="budget" inputmode="decimal" step="0.01" min="0" required />
-      </label>
-      <label><span>Taux : 1 <span id="rate-from">CAD</span> = ? <span id="rate-to">EUR</span></span>
-        <input type="number" name="rate" inputmode="decimal" step="any" min="0" required />
-      </label>
-      <p class="hint" id="rate-hint">Récupération du taux…</p>
-      <button class="primary" type="submit">Démarrer</button>
-    </form>`;
+    <div id="contenu" class="stack"></div>
+    <nav class="onglets" aria-label="Onglets">
+      ${ONGLETS.map(
+        ([id, nom]) => `
+        <button class="onglet ${id === onglet ? "actif" : ""}" data-onglet="${esc(id)}" ${id === onglet ? 'aria-current="page"' : ""}>
+          ${esc(nom)}${id === "voyage" && etat.trip ? `<span class="point" aria-label="(voyage actif)"></span>` : ""}
+        </button>`,
+      ).join("")}
+    </nav>`;
 
-  brancherBoutonSauvegarde();
-  const form = app.querySelector<HTMLFormElement>("#setup")!;
-  const local = form.elements.namedItem("local") as HTMLSelectElement;
-  const foreign = form.elements.namedItem("foreign") as HTMLSelectElement;
-  const rate = form.elements.namedItem("rate") as HTMLInputElement;
-  const hint = form.querySelector("#rate-hint")!;
-  let fetched = false;
-
-  const updateRate = async () => {
-    form.querySelector("#budget-cur")!.textContent = local.value;
-    form.querySelector("#rate-from")!.textContent = local.value;
-    form.querySelector("#rate-to")!.textContent = foreign.value;
-    hint.textContent = "Récupération du taux…";
-    try {
-      const v = await fetchRate(local.value as Currency, foreign.value as Currency);
-      rate.value = String(v);
-      fetched = true;
-      hint.textContent = "Taux du jour récupéré. Tu peux le modifier.";
-    } catch {
-      fetched = false;
-      hint.textContent = "Pas de réseau : saisis le taux à la main.";
-    }
-  };
-  local.addEventListener("change", updateRate);
-  foreign.addEventListener("change", updateRate);
-  updateRate();
-
-  form.addEventListener("submit", (e) => {
-    e.preventDefault();
-    const f = new FormData(form);
-    const start = String(f.get("start"));
-    const end = String(f.get("end"));
-    if (end < start) {
-      alert("La date de retour doit être après le départ.");
-      return;
-    }
-    const value = parseAmount(f.get("rate"));
-    trip = {
-      start,
-      end,
-      initialBudget: parseAmount(f.get("budget")),
-      local: local.value as Currency,
-      foreign: foreign.value as Currency,
-      rate: { value, fetchedAt: new Date().toISOString(), manual: !fetched },
-      entries: [],
-    };
-    persist();
+  app.querySelector("#ouvrir-sauvegarde")!.addEventListener("click", () => {
+    ecran = "sauvegarde";
+    render();
   });
-}
-
-// ---------- écran principal ----------
-
-function renderMain(t: Trip) {
-  const s = summarize(t, todayYmd());
-  const rate = t.rate.value;
-  const both = (local: number) =>
-    `${money(local * rate, t.foreign)} <small>${money(local, t.local)}</small>`;
-  const neg = s.balanceLocal < 0;
-
-  let perDay = "";
-  if (s.phase === "after") {
-    perDay = `<p class="label">Voyage terminé. ${neg ? "Dépassement" : "Reste"} : ${money(Math.abs(s.balanceLocal), t.local)}</p>`;
-  } else {
-    const remaining = s.remainingPerDayLocal ?? 0;
-    perDay = `
-      <div class="perday">
-        <div><span class="label">Prévu / jour</span><strong>${both(s.plannedPerDayLocal)}</strong></div>
-        <div class="${remaining < s.plannedPerDayLocal ? "neg" : ""}">
-          <span class="label">${s.phase === "before" ? "Dispo / jour" : "Reste / jour"}</span>
-          <strong>${both(remaining)}</strong>
-        </div>
-      </div>
-      <p class="hint">${
-        s.phase === "before"
-          ? `Départ le ${fmtDate(t.start)} · ${esc(s.days)} jours`
-          : `${esc(s.remainingDays)} jour${s.remainingDays > 1 ? "s" : ""} restant${s.remainingDays > 1 ? "s" : ""} sur ${esc(s.days)}`
-      }</p>`;
-  }
-
-  const entries = [...t.entries].sort((a, b) => b.date.localeCompare(a.date));
-  const list = entries.length
-    ? entries
-        .map((e) => {
-          const sign = e.kind === "purchase" ? "−" : "+";
-          const other = e.currency === t.local ? t.foreign : t.local;
-          const otherAmount = e.currency === t.local ? e.amount * e.rate : toLocal(t, e);
-          return `
-          <li class="entry ${esc(e.kind)}" data-id="${esc(e.id)}">
-            <div>
-              <span class="note">${esc(e.note) || (e.kind === "purchase" ? "Achat" : "Recharge")}</span>
-              <span class="hint">${fmtDate(e.date, true)}</span>
-            </div>
-            <div class="amt">
-              <span>${sign} ${money(e.amount, e.currency)}</span>
-              ${e.currency !== other ? `<span class="hint">${money(otherAmount, other)}</span>` : ""}
-            </div>
-          </li>`;
-        })
-        .join("")
-    : `<li class="empty">Aucune dépense pour l'instant.</li>`;
-
-  app.innerHTML = `
-    <header class="top">
-      <h1>BuddyBudget</h1>
-      <div class="top-droite">
-        <span class="hint">${fmtDate(t.start)} → ${fmtDate(t.end)}</span>
-        ${boutonSauvegarde}
-      </div>
-    </header>
-    <section class="card balance ${neg ? "neg" : ""}">
-      <span class="label">Balance</span>
-      <div class="big">${money(s.balanceForeign, t.foreign)}</div>
-      <div class="sub">${money(s.balanceLocal, t.local)}</div>
-      ${perDay}
-    </section>
-    <div class="actions">
-      <button class="primary" id="add-purchase">+ Achat</button>
-      <button id="add-topup">+ Recharge</button>
-    </div>
-    <ul class="card list">${list}</ul>
-    <section class="card rate">
-      <div>
-        <span class="label">Taux</span>
-        <strong>1 ${esc(t.local)} = ${esc(rate.toFixed(4))} ${esc(t.foreign)}</strong>
-        <span class="hint">${t.rate.manual ? "Saisi à la main" : "Récupéré"} le ${fmtDate(t.rate.fetchedAt, true)}${online ? "" : " · hors-ligne"}</span>
-      </div>
-      <button id="edit-rate">Modifier</button>
-    </section>
-    <button class="danger" id="end-trip">Terminer le voyage</button>`;
-
-  brancherBoutonSauvegarde();
-  app.querySelector("#add-purchase")!.addEventListener("click", () => openEntry(t, "purchase"));
-  app.querySelector("#add-topup")!.addEventListener("click", () => openEntry(t, "topup"));
-  app.querySelector("#edit-rate")!.addEventListener("click", () => openRate(t));
-  app.querySelector("#end-trip")!.addEventListener("click", () => {
-    if (confirm("Terminer ce voyage et effacer toutes ses données ?")) {
-      trip = null;
-      persist();
-    }
-  });
-  app.querySelectorAll<HTMLElement>(".entry").forEach((li) =>
-    li.addEventListener("click", () => {
-      const e = t.entries.find((x) => x.id === li.dataset.id);
-      if (e) openEntry(t, e.kind, e);
+  app.querySelectorAll<HTMLButtonElement>(".onglet").forEach((b) =>
+    b.addEventListener("click", () => {
+      onglet = b.dataset.onglet as Onglet;
+      render();
+      window.scrollTo(0, 0);
     }),
   );
+
+  const zone = app.querySelector<HTMLElement>("#contenu")!;
+  if (onglet === "budget") zone.innerHTML = htmlBudget(etat);
+  else if (onglet === "archives") zone.innerHTML = htmlArchives();
+  else renderVoyage({ zone, dialog, etat, online, persister: () => persister(), redessiner: render });
 }
 
-// ---------- dialogues ----------
-
-function openEntry(t: Trip, kind: Entry["kind"], existing?: Entry) {
-  const label = kind === "purchase" ? "Achat" : "Recharge";
-  const cur = existing?.currency ?? (kind === "purchase" ? t.foreign : t.local);
-  const currencies = [t.foreign, t.local].filter((c, i, a) => a.indexOf(c) === i);
-  dialog.innerHTML = `
-    <form method="dialog" class="stack">
-      <h2>${existing ? `Modifier ${label.toLowerCase()}` : label}</h2>
-      <div class="row amount-row">
-        <label>Montant<input type="number" name="amount" inputmode="decimal" step="0.01" min="0" required value="${esc(existing?.amount ?? "")}" /></label>
-        <label>Devise<select name="currency">${currencies.map((c) => `<option ${c === cur ? "selected" : ""}>${esc(c)}</option>`).join("")}</select></label>
-      </div>
-      <label>Note (facultatif)<input type="text" name="note" maxlength="80" value="${esc(existing?.note ?? "")}" /></label>
-      <div class="actions">
-        ${existing ? `<button type="button" class="danger" id="del">Supprimer</button>` : ""}
-        <button type="button" id="cancel">Annuler</button>
-        <button class="primary" type="submit">Enregistrer</button>
-      </div>
-    </form>`;
-  const form = dialog.querySelector("form")!;
-  dialog.querySelector("#cancel")!.addEventListener("click", () => dialog.close());
-  dialog.querySelector("#del")?.addEventListener("click", () => {
-    if (!existing || !confirm("Supprimer cette entrée ?")) return;
-    t.entries = t.entries.filter((x) => x.id !== existing.id);
-    dialog.close();
-    persist();
-  });
-  form.addEventListener("submit", () => {
-    const f = new FormData(form);
-    const amount = parseAmount(f.get("amount"));
-    if (!(amount > 0)) return;
-    const data = {
-      amount,
-      currency: String(f.get("currency")) as Currency,
-      note: String(f.get("note") ?? "").trim(),
-    };
-    if (existing) Object.assign(existing, data);
-    else
-      t.entries.push({
-        id: crypto.randomUUID(),
-        kind,
-        rate: t.rate.value,
-        date: new Date().toISOString(),
-        ...data,
-      });
-    persist();
-  });
-  dialog.showModal();
-  dialog.querySelector<HTMLInputElement>("input[name=amount]")!.focus();
-}
-
-function openRate(t: Trip) {
-  dialog.innerHTML = `
-    <form method="dialog" class="stack">
-      <h2>Taux de change</h2>
-      <label>1 ${esc(t.local)} = ? ${esc(t.foreign)}
-        <input type="number" name="rate" inputmode="decimal" step="any" min="0" required value="${esc(t.rate.value)}" />
-      </label>
-      <p class="hint">Le nouveau taux s'applique aux prochaines entrées. Les entrées déjà saisies gardent leur taux.</p>
-      <div class="actions">
-        <button type="button" id="fetch">Récupérer</button>
-        <button type="button" id="cancel">Annuler</button>
-        <button class="primary" type="submit">Enregistrer</button>
-      </div>
-    </form>`;
-  const form = dialog.querySelector("form")!;
-  const input = form.elements.namedItem("rate") as HTMLInputElement;
-  dialog.querySelector("#cancel")!.addEventListener("click", () => dialog.close());
-  dialog.querySelector("#fetch")!.addEventListener("click", async () => {
-    try {
-      input.value = String(await fetchRate(t.local, t.foreign));
-    } catch {
-      alert("Pas de réseau.");
-    }
-  });
-  form.addEventListener("submit", () => {
-    const value = parseAmount(input.value);
-    if (!(value > 0)) return;
-    t.rate = { value, fetchedAt: new Date().toISOString(), manual: true };
-    persist();
-  });
-  dialog.showModal();
+/** La liste des Voyages archivés ; leur fiche arrive avec BUD.17. */
+function htmlArchives(): string {
+  if (etat.archived.length === 0)
+    return `<section class="card"><p class="empty">Aucun voyage archivé.</p></section>`;
+  const liste = [...etat.archived]
+    .reverse()
+    .map(
+      (a) => `
+      <li class="entry">
+        <div><span class="note">${esc(a.name)}</span><span class="hint">${fmtDate(a.start)} → ${fmtDate(a.end)}</span></div>
+        <div class="amt"><span class="hint">archivé le ${fmtDate(a.archivedAt)}</span></div>
+      </li>`,
+    )
+    .join("");
+  return `<ul class="card list">${liste}</ul>`;
 }
 
 // ---------- écran Sauvegarde (⚙) ----------
 
-const lignePersistance = (etat: EtatPersistance) =>
-  `Stockage persistant : ${etat === undefined ? "inconnu sur ce navigateur" : etat ? "accordé" : "non accordé"}`;
+const lignePersistance = (e: EtatPersistance) =>
+  `Stockage persistant : ${e === undefined ? "inconnu sur ce navigateur" : e ? "accordé" : "non accordé"}`;
+
+const dateDerniereSauvegarde = () => {
+  const { derniereSauvegarde } = lireAppareil();
+  return derniereSauvegarde
+    ? esc(new Date(derniereSauvegarde).toLocaleString("fr-CA", { dateStyle: "long", timeStyle: "short" }))
+    : "jamais";
+};
 
 function renderSauvegarde() {
-  const { derniereSauvegarde } = lireAppareil();
   app.innerHTML = `
     <header class="top"><button class="lien" id="retour">‹ Retour</button></header>
     <section class="card stack">
       <h2>Sauvegarde</h2>
       <p>Un fichier avec toutes les données de l'app, à ranger hors du téléphone (Drive, courriel…).</p>
       <button class="primary" id="sauvegarder" ${sauvegardeEnCours ? "disabled" : ""}>Sauvegarder</button>
-      <p class="hint">Dernière sauvegarde : ${
-        derniereSauvegarde
-          ? esc(new Date(derniereSauvegarde).toLocaleString("fr-CA", { dateStyle: "long", timeStyle: "short" }))
-          : "jamais"
-      }</p>
+      <p class="hint">Dernière sauvegarde : ${dateDerniereSauvegarde()}</p>
     </section>
     <section class="card stack">
       <h2>Restaurer</h2>
@@ -361,36 +207,41 @@ function renderSauvegarde() {
     <p class="hint" id="persistance">Stockage persistant : …</p>`;
 
   app.querySelector("#retour")!.addEventListener("click", () => {
-    ecran = "voyage";
+    ecran = "onglets";
     render();
   });
   app.querySelector("#sauvegarder")!.addEventListener("click", surSauvegarder);
   app.querySelector("#restaurer-bouton")!.addEventListener("click", () => choisirSauvegarde());
   // Attendre la demande du lancement, pour ne pas afficher un état qu'elle va changer.
-  demandePersistance.then(etatStockagePersistant).then((etat) => {
+  demandePersistance.then(etatStockagePersistant).then((e) => {
     const ligne = app.querySelector("#persistance");
-    if (ligne) ligne.textContent = lignePersistance(etat);
+    if (ligne) ligne.textContent = lignePersistance(e);
   });
 }
 
 /**
- * Le geste Sauvegarder, de l'écran ⚙ comme de la confirmation de Restauration.
- * À appeler directement dans le geste du parent : tout se prépare sans attendre,
- * car le partage exige le geste encore frais. `undefined` : rien n'a été envoyé.
+ * Le geste Sauvegarder, de l'écran ⚙, du parcours de migration et de la
+ * confirmation de Restauration. L'enveloppe porte la valeur stockée telle
+ * quelle (la v1 brute pendant le parcours). À appeler directement dans le
+ * geste du parent : tout se prépare sans attendre, car le partage exige le
+ * geste encore frais. `undefined` : rien n'a été envoyé. `texte` : le texte
+ * stocké mis dans le fichier, capturé au moment de le construire.
  */
-async function faireSauvegarde(): Promise<Issue | undefined> {
+async function faireSauvegarde(): Promise<{ issue: Issue; texte: string | null } | undefined> {
   if (sauvegardeEnCours) return undefined;
   const maintenant = new Date();
   let fichier: File;
+  let texte: string | null;
   try {
-    fichier = fichierDeSauvegarde(donneesStockees(), maintenant);
+    texte = texteStocke();
+    fichier = fichierDeSauvegarde(texte === null ? null : JSON.parse(texte), maintenant);
   } catch {
     alert("Impossible de lire les données à sauvegarder.");
     return undefined;
   }
   sauvegardeEnCours = true;
   try {
-    return await sauvegarder(fichier, maintenant, noterSauvegarde);
+    return { issue: await sauvegarder(fichier, maintenant, noterSauvegarde), texte };
   } finally {
     sauvegardeEnCours = false;
   }
@@ -401,6 +252,76 @@ async function surSauvegarder() {
   app.querySelector<HTMLButtonElement>("#sauvegarder")!.disabled = sauvegardeEnCours;
   await promesse;
   render();
+}
+
+// ---------- parcours de migration ----------
+
+/**
+ * « Mise à jour des données », à la place des onglets, quand le lancement a lu
+ * des données d'une version plus ancienne. Rien n'est écrit avant « Mettre à
+ * jour », qui reste inactif tant qu'une Sauvegarde n'a pas réussi pendant ce parcours.
+ */
+function renderParcours(version: number) {
+  const nomVoyage = etat.trip ? `« ${esc(etat.trip.name)} »` : "le Voyage actif";
+  // La Sauvegarde compte si son texte est celui des données lues, toujours stockées.
+  const sauvegardeFaite = sauvegardeAJour(texteSauvegardeDuParcours);
+  app.innerHTML = `
+    <header class="top"><h1>BuddyBudget</h1></header>
+    <section class="card stack parcours">
+      <h2>Mise à jour des données</h2>
+      <p class="hint">Format ${esc(version)} → format ${esc(VERSION_COURANTE)}</p>
+      <p>Cette version ajoute le Budget courant, à côté des Voyages, et garde les Voyages terminés dans les Archives.
+        Votre voyage actuel devient ${nomVoyage}, avec toutes ses entrées : rien n'est perdu.</p>
+      <ol class="etapes">
+        <li class="stack serre">
+          <strong>Sauvegarder d'abord</strong>
+          <span class="hint">Obligatoire : un fichier des données actuelles, à ranger hors du téléphone.</span>
+          <button class="primary" id="parcours-sauvegarder" ${sauvegardeEnCours || sauvegardeFaite ? "disabled" : ""}>Sauvegarder</button>
+          <span class="hint" id="parcours-etat">${sauvegardeFaite ? "Sauvegarde faite." : ""}</span>
+        </li>
+        <li class="stack serre">
+          <strong>Mettre à jour</strong>
+          <button class="primary" id="mettre-a-jour" ${sauvegardeFaite && !sauvegardeEnCours ? "" : "disabled"}>Mettre à jour</button>
+        </li>
+      </ol>
+    </section>
+    <section class="card stack">
+      <p>Vous pouvez aussi remplacer ces données par celles d'un fichier de Sauvegarde.</p>
+      <button id="restaurer-bouton">Restaurer…</button>
+    </section>`;
+
+  app.querySelector("#parcours-sauvegarder")!.addEventListener("click", async () => {
+    // Données changées ailleurs (événement manqué) : relire d'abord, ne pas sauvegarder un autre état.
+    const quoi = aChangeAilleurs();
+    if (quoi) return surChangement(quoi);
+    const promesse = faireSauvegarde();
+    app.querySelector<HTMLButtonElement>("#parcours-sauvegarder")!.disabled = sauvegardeEnCours;
+    const resultat = await promesse;
+    const issue = resultat?.issue;
+    // Une annulation (feuille de partage fermée) ne compte pas. Le texte retenu
+    // est celui du fichier : si la v1 a changé pendant le partage, il ne
+    // correspond plus et « Mettre à jour » reste inactif.
+    if (issue === "partage" || issue === "telecharge") texteSauvegardeDuParcours = resultat!.texte;
+    render();
+    const ligne = app.querySelector("#parcours-etat");
+    if (issue === "annule" && ligne) ligne.textContent = "Sauvegarde annulée : rien n'a été envoyé.";
+  });
+  app.querySelector("#mettre-a-jour")!.addEventListener("click", () => {
+    try {
+      mettreAJour(etat, texteSauvegardeDuParcours);
+    } catch (e) {
+      // Un autre onglet a déjà mis à jour : on passe à ses données, sans les écraser.
+      // Ou l'ancienne app a changé la v1 : il faut refaire la Sauvegarde.
+      if (e instanceof ConflitEcriture) return surChangement(e.cle);
+      alert("La mise à jour a échoué : rien n'a été changé.");
+      return;
+    }
+    mode = { type: "app" };
+    onglet = "budget";
+    render();
+    refreshRate();
+  });
+  app.querySelector("#restaurer-bouton")!.addEventListener("click", () => choisirSauvegarde());
 }
 
 // ---------- Restauration ----------
@@ -452,16 +373,19 @@ function ouvrirRefus(message: string) {
 }
 
 function ouvrirConfirmation(preparation: Extract<Preparation, { ok: true }>, depuisErreur?: ErreurChargement["type"]) {
-  const { etat, resume } = preparation;
+  const { etat: nouveau, resume } = preparation;
   const [date, ...contenu] = lignesDuResume(resume);
+  const copie = cleIllisible();
   const avertissements = [
     "Toutes les données de l'app seront remplacées par celles de ce fichier, sans fusion.",
     depuisErreur === "version-trop-recente"
-      ? "Les données de ce téléphone viennent d'une version plus récente de l'app : la bonne voie est de mettre l'app à jour d'abord. Restaurer remplacera ces données plus récentes (l'app en garde une copie sur le téléphone, sous buddybudget.trip.illisible)."
+      ? `Les données de ce téléphone viennent d'une version plus récente de l'app : la bonne voie est de mettre l'app à jour d'abord. Restaurer remplacera ces données plus récentes (l'app en garde une copie sur le téléphone, sous ${copie}).`
       : depuisErreur
-        ? "Les données illisibles de ce téléphone seront remplacées (l'app en garde une copie sur le téléphone, sous buddybudget.trip.illisible)."
+        ? `Les données illisibles de ce téléphone seront remplacées (l'app en garde une copie sur le téléphone, sous ${copie}).`
         : "",
-    !etat && !depuisErreur && trip ? "Le fichier ne contient aucun voyage : le voyage actuel sera effacé." : "",
+    !depuisErreur && !aDesDonnees(nouveau) && aDesDonnees(etat)
+      ? "Le fichier ne contient aucune donnée : les données actuelles seront effacées."
+      : "",
   ].filter(Boolean);
 
   dialog.innerHTML = `
@@ -495,30 +419,31 @@ function ouvrirConfirmation(preparation: Extract<Preparation, { ok: true }>, dep
     bouton.disabled = confirmer.disabled = sauvegardeEnCours;
     let issue: Issue | undefined;
     try {
-      issue = await promesse;
+      issue = (await promesse)?.issue;
     } finally {
       bouton.disabled = confirmer.disabled = false;
     }
     if (issue === "partage" || issue === "telecharge") {
       bouton.disabled = true;
       etatSauver.textContent = "Sauvegarde faite.";
-    } else {
-      if (issue === "annule") etatSauver.textContent = "Sauvegarde annulée : rien n'a été envoyé.";
+    } else if (issue === "annule") {
+      etatSauver.textContent = "Sauvegarde annulée : rien n'a été envoyé.";
     }
   });
   confirmer.addEventListener("click", () => {
     try {
-      restaurer(etat);
+      restaurer(nouveau);
     } catch {
       dialog.close();
       ouvrirRefus("L'écriture a échoué : la Restauration n'a pas eu lieu.");
       return;
     }
-    trip = etat; // `restaurer` a noté le changement
-    ecran = "voyage";
+    etat = nouveau; // `restaurer` a noté le changement
+    mode = { type: "app" };
+    ecran = "onglets";
     dialog.close();
-    if (demarree) render();
-    else demarrer();
+    render();
+    refreshRate();
   });
   dialog.showModal();
 }
@@ -527,6 +452,8 @@ function ouvrirConfirmation(preparation: Extract<Preparation, { ok: true }>, dep
 
 const MESSAGES_ERREUR: Record<ErreurChargement["type"], string> = {
   illisible: "Les données enregistrées sur ce téléphone sont illisibles.",
+  "devise-locale":
+    "Les données enregistrées sur ce téléphone ont une devise locale autre que CAD : l'app ne sait pas les reprendre.",
   "version-inconnue": "Les données enregistrées sur ce téléphone sont dans un format inconnu.",
   "version-trop-recente":
     "Les données enregistrées sur ce téléphone viennent d'une version plus récente de l'app. Mettez l'app à jour.",
@@ -558,25 +485,36 @@ function renderErreur(erreur: ErreurChargement) {
   zone.querySelector("#restaurer-bouton")!.addEventListener("click", () => choisirSauvegarde(erreur.type));
 }
 
-// ---------- démarrage ----------
+// ---------- rendu ----------
 
 function render() {
-  if (ecran === "sauvegarde") return renderSauvegarde();
-  if (trip) renderMain(trip);
-  else renderSetup();
-  afficherBandeauRappel();
+  if (mode.type === "erreur") renderErreur(mode.erreur);
+  else if (mode.type === "parcours") renderParcours(mode.version);
+  else if (ecran === "sauvegarde") renderSauvegarde();
+  else {
+    renderOnglets();
+    afficherBandeauRappel();
+  }
+  if (avis) {
+    const p = document.createElement("p");
+    p.className = "avis";
+    p.setAttribute("role", "status");
+    p.textContent = avis;
+    app.prepend(p);
+    avis = null;
+  }
 }
 
 // ---------- Rappel de sauvegarde ----------
 
 /**
- * Le bandeau en haut de l'écran du Voyage et de l'écran de démarrage (pas sur
- * l'écran ⚙, où l'on sauvegarde, ni sur l'écran d'erreur de lecture). Il mène à
- * l'écran ⚙ ; ✕ le cache jusqu'au lendemain. Il n'écrit que dans `buddybudget.device`.
+ * Le bandeau en haut des trois onglets (pas sur l'écran ⚙, où l'on sauvegarde,
+ * ni sur l'écran d'erreur ou le parcours de migration). Il mène à l'écran ⚙ ;
+ * ✕ le cache jusqu'au lendemain. Il n'écrit que dans `buddybudget.device`.
  */
 function afficherBandeauRappel() {
   const appareil = lireAppareil();
-  if (!afficherRappel(appareil, new Date(), trip !== null)) return;
+  if (!afficherRappel(appareil, new Date(), aDesDonnees(etat))) return;
   const bandeau = document.createElement("aside");
   bandeau.className = "rappel";
   bandeau.setAttribute("role", "status");
@@ -601,29 +539,30 @@ function afficherBandeauRappel() {
   app.prepend(bandeau);
 }
 
+// ---------- démarrage ----------
+
 // Sans invite, à chaque lancement, même sur l'écran d'erreur : protège ce qui est stocké.
 const demandePersistance = assurerStockagePersistant();
 
-/** L'app normale : au lancement si la lecture a réussi, ou après une Restauration depuis l'écran d'erreur. */
-function demarrer() {
-  demarree = true;
-  render();
+// Au lancement : erreur (rien d'autre ne démarre, aucune écriture possible sur
+// des données qu'on ne sait pas lire), parcours de migration (jamais de
+// migration silencieuse : rien ne s'écrit, pas même le Taux, avant « Mettre à
+// jour »), ou l'app.
+appliquer(charger());
+render();
+refreshRate();
+window.addEventListener("online", refreshRate);
+// Un autre onglet a écrit : relire plutôt que d'écraser plus tard.
+window.addEventListener("storage", (e) => {
+  if (e.key === null || e.key === "buddybudget.data" || e.key === "buddybudget.trip") verifierAilleurs();
+});
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState !== "visible") return;
+  const quoi = aChangeAilleurs();
+  if (quoi) surChangement(quoi);
+  else render();
   refreshRate();
-  window.addEventListener("online", refreshRate);
-  document.addEventListener("visibilitychange", () => {
-    if (document.visibilityState === "visible") {
-      render();
-      refreshRate();
-    }
-  });
-}
-
-if (lecture.ok) {
-  demarrer();
-} else {
-  // Rien d'autre ne démarre : aucune écriture possible sur des données qu'on ne sait pas lire.
-  renderErreur(lecture.erreur);
-}
+});
 
 if ("serviceWorker" in navigator && import.meta.env.PROD) {
   navigator.serviceWorker.register("./sw.js");
