@@ -194,9 +194,11 @@ function renderOnglets() {
       appliquer: appliquerOperation,
       ouvrirVoyage,
     });
-  else if (onglet === "archives")
+  else if (onglet === "archives") {
+    // Fiche périmée (Restauration, autre onglet) : son Voyage n'existe plus, retour à la liste.
+    if (ficheArchive !== null && !etat.archived.some((a) => a.id === ficheArchive)) ficheArchive = null;
     renderArchives({ zone, archives: etat.archived, fiche: ficheArchive, ouvrir: ouvrirFicheArchive });
-  else
+  } else
     renderVoyage({
       zone,
       dialog,

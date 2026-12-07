@@ -220,6 +220,20 @@ label.option input:focus { outline-offset: 2px; }
 .titre-onglet { margin: 0; font-size: 1.1rem; }
 #retour-archives { align-self: flex-start; }
 .archives .amt .neg { color: var(--neg); }
+/* Chaque ligne est un bouton (clavier) qui garde l'allure d'une ligne de liste. */
+button.entry {
+  width: 100%;
+  font: inherit;
+  color: inherit;
+  text-align: left;
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+  padding: 12px 0;
+}
+/* `.entry:last-child` vaut pour chaque bouton (seul dans son li) : le trait se remet entre les lignes. */
+.archives > li:not(:last-child) > .entry { border-bottom: 1px solid var(--line); }
+button.entry:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .entry.fige { cursor: default; }
 .bandeau-archive {
   margin: 0;

@@ -58,7 +58,7 @@ function renderListe(ctx: ContexteArchives) {
         .map((v, i) => {
           const b = bilanArchive(v);
           return `
-          <li class="entry archive" data-archive="${esc(i)}">
+          <li><button type="button" class="entry archive" data-archive="${esc(i)}">
             <div>
               <span class="note">${esc(v.name)}</span>
               <span class="hint">${dates(v)}</span>
@@ -67,7 +67,7 @@ function renderListe(ctx: ContexteArchives) {
               <span class="${b.balanceFinale < 0 ? "neg" : ""}">${money(b.balanceFinale, LOCAL)}</span>
               <span class="hint">${pluriel(b.nombreEntrees, "entrée")}</span>
             </div>
-          </li>`;
+          </button></li>`;
         })
         .join("")}
     </ul>`;
@@ -135,7 +135,7 @@ function renderFiche(ctx: ContexteArchives, a: VoyageArchive) {
         <div><dt>Achats</dt><dd>− ${money(b.achats, LOCAL)}</dd></div>
         <div class="total ${b.balanceFinale < 0 ? "neg" : ""}"><dt>Balance finale</dt><dd id="balance-finale">${money(b.balanceFinale, LOCAL)}</dd></div>
       </dl>
-      <p class="hint">En ${esc(LOCAL)}, au taux de chaque entrée.</p>
+      <p class="hint">En ${esc(LOCAL)}, au taux de chaque entrée. Montants arrondis au centime.</p>
       <p class="sort" id="sort-balance">${sortDeLaBalance(b)}</p>
     </section>
     <ul class="card list">${lignes}</ul>`;
