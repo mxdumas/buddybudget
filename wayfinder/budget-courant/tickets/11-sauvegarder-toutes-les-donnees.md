@@ -1,7 +1,7 @@
 ---
 title: Sauvegarder toutes les données
 labels: [enhancement]
-status: open
+status: closed
 assignee: claude:orchestrateur
 claimed-at: 2026-12-07T13:18:26Z
 blocked-by: [BUD.10]
@@ -17,7 +17,7 @@ Sort sur le format v1, dans la version Sauvegarde.
 ## Acceptance criteria
 
 - [x] Un module pur `sauvegarde` construit l'enveloppe `{ app: "buddybudget", savedAt, data }`, `data` étant l'état stocké tel quel (l'ancien Voyage ou `null`).
-- [x] Sauvegarder ouvre la feuille de partage Android avec le fichier `buddybudget-AAAA-MM-JJ.json` ; sans partage de fichiers, ou s'il échoue, le fichier se télécharge.
+- [x] Sauvegarder ouvre la feuille de partage Android avec le fichier `buddybudget-AAAA-MM-JJ.txt` (`text/plain`, contenu JSON ; Chrome Android ne partage pas de .json) ; sans partage de fichiers, ou s'il échoue, le fichier se télécharge.
 - [x] Une Sauvegarde réussie (partage ou téléchargement) enregistre sa date dans `buddybudget.device`, hors des données ; l'écran ⚙ l'affiche.
 - [x] À chaque lancement, `navigator.storage.persist()` est appelé tant que `persisted()` est faux, sans invite ; l'écran ⚙ affiche l'état en une ligne.
 - [x] Tests Vitest : l'enveloppe relue par `lire` redonne les mêmes données (Voyage et `null`).
